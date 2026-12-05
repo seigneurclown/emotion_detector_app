@@ -2,16 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Navbar } from './Navbar';
 import { useAuth } from '../context/AuthContext';
 
-const EMOTION_EMOJIS = {
-  Happy: '😄',
-  Sad: '😢',
-  Angry: '😡',
-  Surprise: '😲',
-  Neutral: '😐',
-  Fear: '😨',
-  Disgust: '🤢',
-};
-
 const EMOTION_COLORS = {
   Happy: '#10b981',
   Sad: '#3b82f6',
@@ -113,13 +103,13 @@ export const EmotionHistory = () => {
                 className="select-filter"
               >
                 <option value="">All Emotions</option>
-                <option value="Happy">Happy 😄</option>
-                <option value="Sad">Sad 😢</option>
-                <option value="Angry">Angry 😡</option>
-                <option value="Surprise">Surprise 😲</option>
-                <option value="Neutral">Neutral 😐</option>
-                <option value="Fear">Fear 😨</option>
-                <option value="Disgust">Disgust 🤢</option>
+                <option value="Happy">Happy</option>
+                <option value="Sad">Sad</option>
+                <option value="Angry">Angry</option>
+                <option value="Surprise">Surprise</option>
+                <option value="Neutral">Neutral</option>
+                <option value="Fear">Fear</option>
+                <option value="Disgust">Disgust</option>
               </select>
 
               <button onClick={fetchHistory} className="btn-secondary" title="Refresh">
@@ -141,9 +131,6 @@ export const EmotionHistory = () => {
               <div className="stat-card">
                 <span className="stat-label">Primary Emotion</span>
                 <div className="stat-primary-emotion">
-                  <span className="emoji-small">
-                    {EMOTION_EMOJIS[stats.mostFrequentEmotion] || '—'}
-                  </span>
                   <span
                     className="stat-value"
                     style={{
@@ -175,9 +162,7 @@ export const EmotionHistory = () => {
                   return (
                     <div key={emotion} className="breakdown-item">
                       <div className="breakdown-header">
-                        <span>
-                          {EMOTION_EMOJIS[emotion]} {emotion}
-                        </span>
+                        <span>{emotion}</span>
                         <span>{percentage}% ({count})</span>
                       </div>
                       <div className="breakdown-track">
@@ -242,7 +227,7 @@ export const EmotionHistory = () => {
                                 borderColor: color,
                               }}
                             >
-                              {EMOTION_EMOJIS[log.detectedEmotion]} {log.detectedEmotion}
+                              {log.detectedEmotion}
                             </span>
                           </td>
                           <td className="confidence-col">

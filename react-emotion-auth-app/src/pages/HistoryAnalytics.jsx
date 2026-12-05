@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Navbar } from './Navbar';
+import { Navbar } from '../components/Navbar';
 import {
   Chart as ChartJS,
   ArcElement,
@@ -39,14 +39,19 @@ const EMOTION_COLORS = {
   Disgust: '#e67e22',
 };
 
-const EMOTION_EMOJIS = {
-  Happy: '😄',
-  Neutral: '😐',
-  Surprise: '😲',
-  Sad: '😢',
-  Angry: '😡',
-  Fear: '😨',
-  Disgust: '🤢',
+const formatModelLabel = (modelName) => {
+  if (!modelName) return 'Custom CNN';
+  const m = String(modelName).toLowerCase();
+  if (m === 'yolo11_all') return 'YOLOv11 (Multi)';
+  if (m.includes('yolo')) return 'YOLOv11';
+  return 'Custom CNN';
+};
+
+const isYoloModel = (modelName) => String(modelName || '').toLowerCase().includes('yolo');
+
+const EMPTY_MODEL_COMPARISON = {
+  cnn: { count: 0, avg_latency_ms: 0, fps: 0, avg_confidence: 0 },
+  yolo11: { count: 0, avg_latency_ms: 0, fps: 0, avg_confidence: 0 },
 };
 
 export const HistoryAnalytics = () => {
@@ -56,6 +61,14 @@ export const HistoryAnalytics = () => {
     total_logs: 0,
     dominant_emotion: null,
     avg_confidence: 0,
+    avg_latency_ms: 0,
+    summary: {
+      total_logs: 0,
+      dominant_emotion: null,
+      avg_confidence: 0,
+      avg_latency_ms: { overall: 0, cnn: 0, yolo11: 0 },
+      model_comparison: EMPTY_MODEL_COMPARISON,
+    },
     distribution: { Happy: 0, Neutral: 0, Surprise: 0, Sad: 0, Angry: 0, Fear: 0, Disgust: 0 },
     timeline: [],
   });
@@ -75,7 +88,7 @@ export const HistoryAnalytics = () => {
     }
   }, []);
 
-  // 2. Tải dữ liệu phân tích và diễn biến timeline
+  // 2. Tải dữ liệu phân tích, đối chuẩn mô hình và diễn biến timeline
   const fetchAnalytics = useCallback(async (sessionIdToFetch) => {
     try {
       setLoading(true);
@@ -88,16 +101,31 @@ export const HistoryAnalytics = () => {
       }
 
       const data = await res.json();
+      const summaryData = data.summary || {
+        total_logs: data.total_logs || 0,
+        dominant_emotion: data.dominant_emotion || null,
+        avg_confidence: data.avg_confidence || 0,
+        avg_latency_ms: { overall: data.avg_latency_ms || 0, cnn: 0, yolo11: 0 },
+        model_comparison: EMPTY_MODEL_COMPARISON,
+      };
+
       setAnalytics({
         total_logs: data.total_logs || 0,
         dominant_emotion: data.dominant_emotion || null,
         avg_confidence: data.avg_confidence || 0,
+        avg_latency_ms:
+          typeof data.avg_latency_ms === 'number'
+            ? data.avg_latency_ms
+            : summaryData.avg_latency_ms?.overall || 0,
+        summary: summaryData,
         distribution: data.distribution || {},
         timeline: data.timeline || [],
       });
     } catch (err) {
       console.error('Lỗi tải dữ liệu analytics:', err);
-      setError('Không thể tải dữ liệu từ MongoDB. Vui lòng đảm bảo container Docker emotion_mongodb đang chạy.');
+      setError(
+        'Không thể tải dữ liệu từ MongoDB. Vui lòng đảm bảo container Docker emotion_mongodb đang chạy.'
+      );
     } finally {
       setLoading(false);
     }
@@ -116,7 +144,6 @@ export const HistoryAnalytics = () => {
   const handleSessionChange = (e) => {
     const newSession = e.target.value;
     setSelectedSession(newSession);
-    fetchAnalytics(newSession);
   };
 
   const formatDateTime = (isoString) => {
@@ -143,10 +170,10 @@ export const HistoryAnalytics = () => {
   };
 
   // ==========================================
-  // Dữ liệu cho Doughnut Chart (Distribution)
+  // Biểu đồ 1: Doughnut Chart (Phân bố 7 cảm xúc)
   // ==========================================
   const distributionData = {
-    labels: EMOTIONS.map((em) => `${EMOTION_EMOJIS[em]} ${em}`),
+    labels: EMOTIONS,
     datasets: [
       {
         data: EMOTIONS.map((em) => analytics.distribution[em] || 0),
@@ -185,7 +212,7 @@ export const HistoryAnalytics = () => {
   };
 
   // ==========================================
-  // Dữ liệu cho Line Chart (Confidence Timeline)
+  // Biểu đồ 2: Line Chart (Biến thiên Confidence %)
   // ==========================================
   const timelineData = {
     labels: analytics.timeline.map((item) => formatTimeOnly(item.timestamp)),
@@ -216,7 +243,7 @@ export const HistoryAnalytics = () => {
       tooltip: {
         backgroundColor: '#1e293b',
         titleColor: '#f8fafc',
-        bodyColor: '#38bdf8',
+        bodyColor: '#e2e8f0',
         borderColor: '#334155',
         borderWidth: 1,
         padding: 10,
@@ -226,9 +253,14 @@ export const HistoryAnalytics = () => {
             const index = context.dataIndex;
             const item = analytics.timeline[index];
             const em = item?.emotion || 'N/A';
+            const modelText = formatModelLabel(item?.model_used);
+            const latencyText =
+              typeof item?.inference_ms === 'number' ? `${item.inference_ms} ms` : 'N/A';
             return [
-              `Cảm xúc: ${EMOTION_EMOJIS[em] || ''} ${em}`,
-              `Confidence: ${context.parsed.y}%`,
+              `Cảm xúc: ${em}`,
+              `Độ tin cậy: ${context.parsed.y}%`,
+              `Mô hình: ${modelText}`,
+              `Độ trễ: ${latencyText}`,
             ];
           },
         },
@@ -252,7 +284,11 @@ export const HistoryAnalytics = () => {
     },
   };
 
-  // 15 bản ghi gần nhất cho bảng dữ liệu (nghịch đảo timeline để bản ghi mới nhất ở trên đầu)
+  const modelComp = analytics.summary?.model_comparison || EMPTY_MODEL_COMPARISON;
+  const cnnStats = modelComp.cnn || EMPTY_MODEL_COMPARISON.cnn;
+  const yoloStats = modelComp.yolo11 || EMPTY_MODEL_COMPARISON.yolo11;
+
+  // 15 bản ghi gần nhất (mới nhất ở trên đầu)
   const recentLogs = [...analytics.timeline].reverse().slice(0, 15);
 
   return (
@@ -264,9 +300,9 @@ export const HistoryAnalytics = () => {
           {/* Top Control Bar */}
           <div className="analytics-toolbar">
             <div className="toolbar-info">
-              <h2>History & Emotion Analytics</h2>
+              <h2>History &amp; Emotion Analytics</h2>
               <p className="subtitle">
-                Thống kê và phân tích kết quả nhận diện lưu trữ từ MongoDB
+                Thống kê cảm xúc &amp; đối chuẩn hiệu năng thực tế (Custom CNN vs YOLOv11) từ MongoDB
               </p>
             </div>
 
@@ -288,29 +324,33 @@ export const HistoryAnalytics = () => {
                 </select>
               </div>
 
-              <button onClick={handleRefresh} className="btn-refresh" title="Làm mới dữ liệu">
-                🔄 Tải lại
+              <button
+                onClick={handleRefresh}
+                className="btn-refresh"
+                disabled={loading}
+                title="Làm mới dữ liệu"
+              >
+                {loading ? 'Đang tải...' : 'Refresh'}
               </button>
             </div>
           </div>
 
           {error && <div className="alert-error">{error}</div>}
 
-          {/* Overview Summary Cards */}
-          <div className="summary-cards-grid">
+          {/* 4 Thẻ KPI Tổng Quan */}
+          <div className="summary-cards-grid summary-cards-4">
             <div className="summary-card">
-              <span className="card-label">Tổng số log đã ghi</span>
+              <span className="card-label">Tổng lượt nhận diện</span>
               <span className="card-value">{analytics.total_logs}</span>
-              <span className="card-subtext">bản ghi nhận diện</span>
+              <span className="card-subtext">
+                CNN: {cnnStats.count} | YOLOv11: {yoloStats.count}
+              </span>
             </div>
 
             <div className="summary-card">
-              <span className="card-label">Cảm xúc chiếm ưu thế</span>
+              <span className="card-label">Cảm xúc chủ đạo</span>
               {analytics.dominant_emotion ? (
                 <div className="card-dominant">
-                  <span className="dominant-emoji">
-                    {EMOTION_EMOJIS[analytics.dominant_emotion] || '🎭'}
-                  </span>
                   <span
                     className="card-value"
                     style={{ color: EMOTION_COLORS[analytics.dominant_emotion] || '#f8fafc' }}
@@ -329,13 +369,23 @@ export const HistoryAnalytics = () => {
               <span className="card-value" style={{ color: '#38bdf8' }}>
                 {analytics.avg_confidence}%
               </span>
-              <span className="card-subtext">Average Confidence</span>
+              <span className="card-subtext">Average Confidence Score</span>
+            </div>
+
+            <div className="summary-card">
+              <span className="card-label">Độ trễ trung bình</span>
+              <span className="card-value" style={{ color: '#a78bfa' }}>
+                {analytics.avg_latency_ms > 0 ? `${analytics.avg_latency_ms} ms` : '—'}
+              </span>
+              <span className="card-subtext">
+                CNN: {cnnStats.avg_latency_ms > 0 ? `${cnnStats.avg_latency_ms}ms` : '—'} | YOLO11:{' '}
+                {yoloStats.avg_latency_ms > 0 ? `${yoloStats.avg_latency_ms}ms` : '—'}
+              </span>
             </div>
           </div>
 
-          {/* Biểu đồ: Doughnut Chart & Line Chart */}
+          {/* 2 Biểu đồ: Doughnut Chart & Line Chart */}
           <div className="charts-grid">
-            {/* Biểu đồ 1: Emotion Distribution */}
             <div className="chart-card">
               <div className="chart-card-header">
                 <h3>Emotion Distribution</h3>
@@ -350,11 +400,10 @@ export const HistoryAnalytics = () => {
               </div>
             </div>
 
-            {/* Biểu đồ 2: Confidence Timeline */}
             <div className="chart-card">
               <div className="chart-card-header">
-                <h3>Confidence & Emotion Timeline</h3>
-                <span className="chart-badge">50 log gần nhất</span>
+                <h3>Confidence &amp; Emotion Timeline</h3>
+                <span className="chart-badge">50 bản ghi gần nhất</span>
               </div>
               <div className="chart-body line-container">
                 {analytics.timeline.length > 0 ? (
@@ -366,16 +415,71 @@ export const HistoryAnalytics = () => {
             </div>
           </div>
 
+          {/* Bảng Đối Chuẩn Hiệu Năng (CNN vs YOLOv11 từ dữ liệu thực tế MongoDB) */}
+          <div className="table-card-analytics">
+            <div className="table-header">
+              <h3>Bảng Đối Chuẩn Hiệu Năng Thực Tế (Custom CNN vs YOLOv11)</h3>
+              <span className="table-count">Tổng hợp bằng MongoDB Aggregation Pipeline</span>
+            </div>
+            <div className="table-scroll-container">
+              <table className="analytics-table">
+                <thead>
+                  <tr>
+                    <th>Mô hình AI</th>
+                    <th>Dataset / Weights</th>
+                    <th>Số lượt ghi log</th>
+                    <th>Độ trễ TB (ms/frame)</th>
+                    <th>FPS ước tính</th>
+                    <th>Độ tin cậy TB (%)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <span className="model-badge model-badge-cnn">Custom CNN</span>
+                    </td>
+                    <td className="time-cell">FER-2013 (fer2013_model.pth)</td>
+                    <td><strong>{cnnStats.count}</strong></td>
+                    <td style={{ color: '#38bdf8', fontWeight: 600 }}>
+                      {cnnStats.avg_latency_ms > 0 ? `${cnnStats.avg_latency_ms} ms` : 'Chưa có log'}
+                    </td>
+                    <td style={{ color: '#2ecc71', fontWeight: 600 }}>
+                      {cnnStats.fps > 0 ? `${cnnStats.fps} FPS` : '—'}
+                    </td>
+                    <td>
+                      {cnnStats.count > 0 ? `${cnnStats.avg_confidence}%` : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span className="model-badge model-badge-yolo">YOLOv11</span>
+                    </td>
+                    <td className="time-cell">AffectNet (yolo11_best.pt / yolo11n.pt)</td>
+                    <td><strong>{yoloStats.count}</strong></td>
+                    <td style={{ color: '#38bdf8', fontWeight: 600 }}>
+                      {yoloStats.avg_latency_ms > 0 ? `${yoloStats.avg_latency_ms} ms` : 'Chưa có log'}
+                    </td>
+                    <td style={{ color: '#f1c40f', fontWeight: 600 }}>
+                      {yoloStats.fps > 0 ? `${yoloStats.fps} FPS` : '—'}
+                    </td>
+                    <td>
+                      {yoloStats.count > 0 ? `${yoloStats.avg_confidence}%` : '—'}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {/* Bảng dữ liệu chi tiết: 15 bản ghi gần nhất */}
           <div className="table-card-analytics">
             <div className="table-header">
-              <h3>Bảng chi tiết (15 bản ghi gần nhất)</h3>
-              <span className="table-count">Tổng hiển thị: {recentLogs.length} dòng</span>
+              <h3>Danh Sách 15 Bản Ghi Log Gần Nhất</h3>
+              <span className="table-count">Hiển thị: {recentLogs.length} / {analytics.total_logs} dòng</span>
             </div>
 
             {recentLogs.length === 0 ? (
               <div className="table-empty-box">
-                <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>📭</div>
                 <p>Chưa có bản ghi nhận diện nào được lưu vào MongoDB cho phiên này.</p>
               </div>
             ) : (
@@ -383,14 +487,17 @@ export const HistoryAnalytics = () => {
                 <table className="analytics-table">
                   <thead>
                     <tr>
-                      <th>Thời gian (UTC/Local)</th>
+                      <th>Thời gian</th>
                       <th>Cảm xúc nhận diện</th>
+                      <th>Mô hình sử dụng</th>
+                      <th>Độ trễ (ms)</th>
                       <th>Độ tin cậy (Confidence)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {recentLogs.map((log, idx) => {
                       const color = EMOTION_COLORS[log.emotion] || '#94a3b8';
+                      const yolo = isYoloModel(log.model_used);
                       return (
                         <tr key={idx}>
                           <td className="time-cell">{formatDateTime(log.timestamp)}</td>
@@ -403,8 +510,16 @@ export const HistoryAnalytics = () => {
                                 color: color,
                               }}
                             >
-                              {EMOTION_EMOJIS[log.emotion]} {log.emotion}
+                              {log.emotion}
                             </span>
+                          </td>
+                          <td>
+                            <span className={`model-badge ${yolo ? 'model-badge-yolo' : 'model-badge-cnn'}`}>
+                              {formatModelLabel(log.model_used)}
+                            </span>
+                          </td>
+                          <td className="time-cell">
+                            {typeof log.inference_ms === 'number' ? `${log.inference_ms} ms` : '—'}
                           </td>
                           <td className="confidence-cell">
                             <div className="confidence-wrapper">

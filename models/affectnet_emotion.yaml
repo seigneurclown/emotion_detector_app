@@ -1,0 +1,17 @@
+# AffectNet / FER2013 YOLO Format Dataset Configuration
+# Phục vụ huấn luyện YOLOv11 nhận diện 7 cảm xúc khuôn mặt (Tuần 3-6)
+path: ../dataset/affectnet_yolo
+train: train/images
+val: val/images
+test: test/images
+
+# 7 Facial Emotion Classes
+nc: 7
+names:
+  0: Angry
+  1: Disgust
+  2: Fear
+  3: Happy
+  4: Sad
+  5: Surprise
+  6: Neutral

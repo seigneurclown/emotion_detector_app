@@ -3,8 +3,8 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { LoginForm } from './components/LoginForm';
-import { EmotionDetector } from './components/EmotionDetector';
-import { HistoryAnalytics } from './components/HistoryAnalytics';
+import { EmotionDetector } from './pages/EmotionDetector';
+import { HistoryAnalytics } from './pages/HistoryAnalytics';
 import './App.css';
 
 export default function App() {

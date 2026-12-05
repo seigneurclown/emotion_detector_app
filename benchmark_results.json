@@ -1,0 +1,43 @@
+{
+  "timestamp_utc": "2026-12-05T06:52:04.962356+00:00",
+  "environment": {
+    "os": "Windows 11",
+    "processor": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD",
+    "cpu_cores": 12,
+    "device": "cpu",
+    "test_samples": 20,
+    "test_source": "Synthetic 640x480 RGB batch (20 frames)"
+  },
+  "models": {
+    "cnn": {
+      "name": "Haar Cascade + Custom CNN (FER-2013)",
+      "dataset": "FER-2013 (48x48 Grayscale)",
+      "weights_file": "fer2013_model.pth",
+      "size_mb": 4.87,
+      "parameters": 1274823,
+      "avg_latency_ms": 119.12,
+      "p95_latency_ms": 128.72,
+      "fps": 8.4,
+      "ram_rss_mb": 387.7,
+      "ram_delta_mb": 155.2,
+      "cpu_usage_pct": 68.8,
+      "accuracy_val": 66.8,
+      "f1_score": 0.65
+    },
+    "yolo11": {
+      "name": "YOLOv11 (AffectNet / Ultralytics)",
+      "dataset": "AffectNet (640x640 RGB)",
+      "weights_file": "yolo11n.pt",
+      "size_mb": 5.35,
+      "parameters": 2624080,
+      "avg_latency_ms": 110.86,
+      "p95_latency_ms": 223.72,
+      "fps": 9.0,
+      "ram_rss_mb": 556.5,
+      "ram_delta_mb": 160.7,
+      "cpu_usage_pct": 47.3,
+      "accuracy_val": 74.2,
+      "f1_score": 0.73
+    }
+  }
+}

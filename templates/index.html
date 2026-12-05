@@ -2,29 +2,50 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <title>Nhận diện Cảm xúc Khuôn mặt</title>
+  <title>Nhận diện Cảm xúc & YOLOv11 Vision</title>
   <style>
     body {
-      font-family: Arial, sans-serif;
+      font-family: Inter, Arial, sans-serif;
       text-align: center;
-      background: #f4f6f8;
+      background: #0f172a;
+      color: #f8fafc;
       margin: 0;
       padding: 20px;
     }
+    .toolbar {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    select, button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button.primary { background: #2563eb; border-color: #3b82f6; }
+    button.accent { background: #7c3aed; border-color: #8b5cf6; }
     .wrapper {
       position: relative;
       display: inline-block;
-      border: 3px solid #333;
-      border-radius: 8px;
+      border: 2px solid #334155;
+      border-radius: 10px;
       overflow: hidden;
       line-height: 0;
+      background: #1e293b;
     }
-    video {
+    video, #imgCanvas {
       display: block;
       width: 640px;
       height: 480px;
     }
-    canvas {
+    #overlay {
       position: absolute;
       top: 0;
       left: 0;
@@ -33,65 +54,142 @@
       pointer-events: none;
     }
     #status {
-      margin-top: 15px;
-      font-size: 16px;
+      margin-top: 12px;
+      font-size: 15px;
       font-weight: bold;
-      color: #2c3e50;
+      color: #38bdf8;
     }
     #log {
-      margin-top: 8px;
-      font-size: 14px;
-      color: #7f8c8d;
+      margin-top: 6px;
+      font-size: 13px;
+      color: #94a3b8;
     }
   </style>
 </head>
 <body>
 
-  <h2>ỨNG DỤNG NHẬN DIỆN CẢM XÚC KHUÔN MẶT</h2>
+  <h2>HỆ THỐNG NHẬN DIỆN CẢM XÚC KHUÔN MẶT & YOLOv11</h2>
+
+  <div class="toolbar">
+    <select id="modelSelect">
+      <option value="cnn">Model 1: Custom CNN (FER-2013)</option>
+      <option value="yolo11">Model 2: YOLOv11 + Cảm xúc (AffectNet)</option>
+      <option value="yolo11_all">Model 3: YOLOv11 Đa vật thể & Cảm xúc (Webcam)</option>
+    </select>
+    <button class="primary" onclick="startWebcam()">Bật Webcam</button>
+    <button onclick="document.getElementById('fileInput').click()">📁 Input Ảnh</button>
+    <button class="accent" onclick="capturePhoto()">📸 Chụp Ảnh PNG</button>
+    <input type="file" id="fileInput" accept="image/*" style="display:none" onchange="handleUpload(event)">
+  </div>
 
   <div class="wrapper">
     <video id="video" autoplay playsinline muted width="640" height="480"></video>
+    <canvas id="imgCanvas" width="640" height="480" style="display:none"></canvas>
     <canvas id="overlay" width="640" height="480"></canvas>
   </div>
 
-  <div id="status">Đang yêu cầu quyền mở Camera...</div>
+  <div id="status">Đang mở Camera...</div>
   <div id="log">Khởi tạo hệ thống...</div>
 
   <script>
     const video = document.getElementById('video');
+    const imgCanvas = document.getElementById('imgCanvas');
+    const imgCtx = imgCanvas.getContext('2d');
     const overlay = document.getElementById('overlay');
     const ctx = overlay.getContext('2d');
     const statusDiv = document.getElementById('status');
     const logDiv = document.getElementById('log');
+    const modelSelect = document.getElementById('modelSelect');
 
-    // Canvas ẩn dùng để trích xuất ảnh frame gửi lên server
     const sendCanvas = document.createElement('canvas');
     sendCanvas.width = 640;
     sendCanvas.height = 480;
     const sendCtx = sendCanvas.getContext('2d');
 
-    // 1. Xin quyền Camera
-    navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
-      .then(stream => {
-        video.srcObject = stream;
-        statusDiv.innerText = "Camera sẵn sàng. Bắt đầu nhận diện...";
-        startLoop();
-      })
-      .catch(err => {
-        statusDiv.innerText = "Lỗi Camera: " + err.message;
-        console.error("Camera Error:", err);
-      });
-
     let sending = false;
     let frameCount = 0;
+    let isUploadedMode = false;
+    let loopTimer = null;
 
-    // 2. Vòng lặp gửi frame lên Flask
+    function startWebcam() {
+      isUploadedMode = false;
+      imgCanvas.style.display = 'none';
+      video.style.display = 'block';
+      navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+        .then(stream => {
+          video.srcObject = stream;
+          statusDiv.innerText = "Webcam đang hoạt động";
+          if (!loopTimer) startLoop();
+        })
+        .catch(err => {
+          statusDiv.innerText = "Chế độ Ảnh tĩnh (Webcam tắt): " + err.message;
+        });
+    }
+
+    startWebcam();
+
+    modelSelect.addEventListener('change', () => {
+      if (isUploadedMode) {
+        predictSingleCanvas();
+      }
+    });
+
+    function handleUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      isUploadedMode = true;
+      video.style.display = 'none';
+      imgCanvas.style.display = 'block';
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          imgCtx.fillStyle = '#0f172a';
+          imgCtx.fillRect(0, 0, 640, 480);
+          const scale = Math.min(640 / img.width, 480 / img.height);
+          const w = img.width * scale;
+          const h = img.height * scale;
+          imgCtx.drawImage(img, (640 - w) / 2, (480 - h) / 2, w, h);
+          statusDiv.innerText = "Đang phân tích ảnh: " + file.name;
+          predictSingleCanvas();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function predictSingleCanvas() {
+      const base64Data = imgCanvas.toDataURL('image/jpeg', 0.85);
+      const res = await fetch('/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: base64Data, model_type: modelSelect.value })
+      });
+      if (res.ok) {
+        const resData = await res.json();
+        logDiv.innerText = `Model: ${resData.model_used} | Latency: ${resData.inference_ms} ms | Khuôn mặt: ${(resData.faces || []).length}`;
+        drawBoxes(resData.faces || [], resData.objects || []);
+      }
+    }
+
+    function capturePhoto() {
+      const snap = document.createElement('canvas');
+      snap.width = 640;
+      snap.height = 480;
+      const sCtx = snap.getContext('2d');
+      sCtx.drawImage(isUploadedMode ? imgCanvas : video, 0, 0, 640, 480);
+      sCtx.drawImage(overlay, 0, 0, 640, 480);
+      const a = document.createElement('a');
+      a.href = snap.toDataURL('image/png');
+      a.download = `capture_${Date.now()}.png`;
+      a.click();
+    }
+
     function startLoop() {
-      setInterval(async () => {
-        if (sending || video.readyState < 2) return;
+      loopTimer = setInterval(async () => {
+        if (isUploadedMode || sending || video.readyState < 2) return;
         sending = true;
-
-        // Chụp frame từ thẻ video sang canvas ẩn
         sendCtx.drawImage(video, 0, 0, 640, 480);
         const base64Data = sendCanvas.toDataURL('image/jpeg', 0.6);
 
@@ -99,49 +197,51 @@
           const response = await fetch('/predict', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: base64Data })
+            body: JSON.stringify({ image: base64Data, model_type: modelSelect.value })
           });
-
-          if (!response.ok) {
-            throw new Error(`Mã lỗi HTTP: ${response.status}`);
+          if (response.ok) {
+            const resData = await response.json();
+            frameCount++;
+            logDiv.innerText = `Frame: ${frameCount} | Latency: ${resData.inference_ms} ms | Khuôn mặt: ${(resData.faces || []).length}`;
+            drawBoxes(resData.faces || [], resData.objects || []);
           }
-
-          const resData = await response.json();
-          frameCount++;
-          logDiv.innerText = `Đã gửi: ${frameCount} frame | Tìm thấy: ${resData.faces ? resData.faces.length : 0} khuôn mặt`;
-          drawBoxes(resData.faces || []);
         } catch (error) {
-          logDiv.innerText = "Lỗi gửi frame: " + error.message;
-          console.error("Fetch Error:", error);
+          console.error(error);
         } finally {
           sending = false;
         }
-      }, 150); // Gửi mỗi 150ms
+      }, 150);
     }
 
-    // 3. Vẽ Bounding Box và Nhãn
-    function drawBoxes(faces) {
+    function drawBoxes(faces, objects) {
       ctx.clearRect(0, 0, 640, 480);
+
+      objects.forEach(obj => {
+        const { x, y, w, h } = obj.box;
+        ctx.strokeStyle = '#06b6d4';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, h);
+        const text = `YOLO: ${obj.label} (${obj.confidence}%)`;
+        ctx.font = 'bold 14px Arial';
+        const tw = ctx.measureText(text).width;
+        ctx.fillStyle = '#06b6d4';
+        ctx.fillRect(x, y + h - 22, tw + 10, 22);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(text, x + 5, y + h - 6);
+      });
 
       faces.forEach(item => {
         const { x, y, w, h } = item.box;
-
-        // Vẽ viền chữ nhật xanh
-        ctx.strokeStyle = '#00FF00';
+        ctx.strokeStyle = '#22c55e';
         ctx.lineWidth = 3;
         ctx.strokeRect(x, y, w, h);
-
-        // Vẽ khung nền chữ
         const text = `${item.emotion} (${item.confidence}%)`;
         ctx.font = 'bold 16px Arial';
         const txtWidth = ctx.measureText(text).width;
-
-        ctx.fillStyle = '#00FF00';
+        ctx.fillStyle = '#22c55e';
         const textY = y > 25 ? y - 25 : y;
         ctx.fillRect(x, textY, txtWidth + 10, 24);
-
-        // Vẽ chữ màu đen nổi trên nền xanh
-        ctx.fillStyle = '#000000';
+        ctx.fillStyle = '#ffffff';
         ctx.fillText(text, x + 5, textY + 17);
       });
     }

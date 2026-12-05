@@ -37,7 +37,10 @@ export const LoginForm = () => {
       <div className="auth-card">
         <div className="auth-header">
           <div className="auth-icon-circle">
-            <span>🎭</span>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
           </div>
           <h2>{isLogin ? 'Welcome Back' : 'Create an Account'}</h2>
           <p className="auth-subtitle">
