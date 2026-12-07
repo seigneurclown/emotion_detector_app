@@ -1,58 +1,91 @@
 # Real-Time Facial Expression Recognition System (Nhóm 10)
 
-> **Hệ thống Web Nhận diện Cảm xúc Khuôn mặt Thời gian thực — Đối chuẩn 2 Mô hình AI: Custom CNN (FER-2013) & YOLOv11 (AffectNet)**  
+> **Hệ thống Web Nhận diện Cảm xúc Khuôn mặt Thời gian thực — Tách rời & Đối chuẩn 2 Mô hình AI Độc lập: Custom CNN (FER-2013) vs YOLOv11 (AffectNet)**  
 > **Đồ án Lập trình Ứng dụng 2** — Nhóm 10: *Bùi Minh Huy (2474801030022)* & *Nguyễn Gia Khang (2474801030028)*
 
 ---
 
-## 1. Tổng Quan & Tính Năng Chính (3 Cấp Độ)
+## 1. Tổng Quan & 3 Cấp Độ Kiểm Thử Trên Web
 
-Hệ thống tích hợp kiến trúc tách rời **2 nhánh mô hình Deep Learning** giúp nhận diện **7 cảm xúc cơ bản** (`Angry`, `Disgust`, `Fear`, `Happy`, `Sad`, `Surprise`, `Neutral`) và đối chuẩn trực tiếp hiệu năng (`ms/frame`, `FPS`, độ tin cậy):
+Hệ thống được thiết kế với **2 nhánh mô hình học sâu độc lập hoàn toàn** (tuyệt đối không dùng chung hay fallback chéo) để nhận diện **7 cảm xúc cơ bản** (`Angry`, `Disgust`, `Fear`, `Happy`, `Sad`, `Surprise`, `Neutral`) và đối chuẩn trực tiếp cả **độ chính xác (Accuracy / Macro F1)** lẫn **tốc độ suy luận (`ms/frame`, `FPS`)**:
 
-- **Cấp độ 1 — Kiểm thử Offline & Benchmark AI:** Chạy thử nghiệm webcam trực tiếp qua OpenCV (`scripts/test_cam.py`, `webcam_yolo11.py`) và chạy đo kiểm tự động (`benchmark_models.py`) xuất bảng thống kê Latency/FPS/RAM/CPU.
-- **Cấp độ 2 — Nhận diện trên Ảnh Tải Lên (Upload Image):** Cho phép tải bất kỳ ảnh nào từ máy tính (`Input Ảnh`), tự động phân tích và cho phép chuyển đổi nóng giữa **Custom CNN** và **YOLOv11** ngay trên cùng một bức ảnh, hỗ trợ chụp & tải ảnh kết quả PNG.
-- **Cấp độ 3 — Webcam Realtime & Auto-Log MongoDB:** Mở webcam trực tiếp trên trình duyệt qua `getUserMedia`, vẽ Bounding Box trên HTML5 Canvas không giật lag, bật **Auto-Log DB** lưu tự động dữ liệu phiên (mỗi 2 giây) vào **MongoDB**, kèm Dashboard **History & Analytics** vẽ biểu đồ **Chart.js** (Doughnut, Line Timeline) và bảng đối chuẩn hiệu năng thực tế.
+- **Cấp độ 1 — Kiểm thử Tập Test chưa huấn luyện (Ground Truth Đúng/Sai):**
+  - Cho phép lọc theo từng cảm xúc, chọn ảnh cụ thể hoặc bấm **Random Ảnh Test** từ bộ ảnh thật [`test_dataset/`](test_dataset/) (**140 ảnh** = 20 ảnh/lớp × 7 cảm xúc).
+  - Chạy song song **Custom CNN** và **YOLOv11**, đối chiếu trực tiếp với **Nhãn thật (Ground Truth)** để chấm **`ĐÚNG` / `SAI`** và thống kê tỷ lệ chính xác cộng dồn ngay trên giao diện Web.
+- **Cấp độ 2 — Upload Ảnh Bất Kỳ (`Input Ảnh`):**
+  - Tải bất kỳ ảnh chân dung hoặc ảnh nhóm từ máy tính lên Web, tự động chuẩn hóa tỷ lệ hiển thị `640x480` không lệch khung Bounding Box.
+  - Hỗ trợ chuyển đổi nóng giữa **Custom CNN** và **YOLOv11** trên cùng một bức ảnh, đồng thời cho phép **Chụp Ảnh & Lưu Log** và tải ảnh kết quả **PNG** đã đóng dấu khung nhận diện.
+- **Cấp độ 3 — Webcam Realtime, Auto-Log MongoDB & Analytics Dashboard:**
+  - Truy xuất webcam qua `navigator.mediaDevices.getUserMedia`, tăng cường tương phản **CLAHE** giúp dò mặt nhạy kể cả trong điều kiện thiếu sáng, vẽ Bounding Box mượt trên HTML5 Canvas Overlay.
+  - Tự động gom lô (**Auto-Log DB**) lưu dữ liệu phiên mỗi 2 giây vào **MongoDB** (`detection_sessions` & `prediction_logs`).
+  - Trang **History & Analytics** sử dụng **MongoDB Aggregation Pipeline** + **Chart.js** hiển thị 4 thẻ KPI, Biểu đồ tròn Doughnut (7 cảm xúc), Biểu đồ đường Line Timeline, Bảng đối chuẩn thực tế CNN vs YOLOv11 và 15 bản ghi gần nhất.
 
 ---
 
-## 2. Cấu Trúc Thư Mục Dự Án
+## 2. Kết Quả Đối Chuẩn Thực Tế (Chạy trên `test_dataset/` — 140 Ảnh Thật)
+
+Số liệu thực nghiệm được đo trực tiếp bằng `python benchmark_models.py` (lưu tại [`benchmark_results.json`](benchmark_results.json) và [`docs/BENCHMARK_REPORT.md`](docs/BENCHMARK_REPORT.md)):
+
+| Tiêu chí đo thực tế | Mô hình 1: Custom CNN (`models/fer2013_model.pth`) | Mô hình 2: YOLOv11n-Cls (`models/yolo11_best.pt`) |
+| :--- | :---: | :---: |
+| **Tập dữ liệu huấn luyện** | FER-2013 ($48 \times 48$ Grayscale) | AffectNet ($224 \times 224$ RGB, 25 epochs) |
+| **Dung lượng trọng số** | **4.87 MB** | **3.03 MB** |
+| **Số lượng tham số (Params)** | **1,274,823** | **1,534,991** (fused) |
+| **Accuracy (140 ảnh Test thật)** | **40.71%** | **65.71%** *(61.26% trên 475 ảnh Test AffectNet)* |
+| **Macro F1-Score (Test thật)** | **0.3621** | **0.6533** *(0.6078 trên 475 ảnh Test AffectNet)* |
+| **Độ trễ TB (Avg Latency)** | **16.97 ms / frame** | **15.08 ms / frame** |
+| **Tốc độ xử lý ước tính (FPS)** | **58.9 FPS** | **66.3 FPS** |
+| **Mức tiêu thụ RAM (RSS)** | **395.7 MB** | **516.9 MB** |
+
+---
+
+## 3. Cấu Trúc Thư Mục Dự Án
 
 ```text
 emotion_detector_app/
-├── models/                                 # Trọng số mô hình AI & cấu hình YOLO
+├── models/                                 # Trọng số mô hình AI & cấu hình
 │   ├── fer2013_model.pth                   # Custom CNN (PyTorch - FER-2013)
+│   ├── yolo11_best.pt                      # YOLOv11n-Cls cảm xúc thật (AffectNet 7 lớp)
 │   ├── haarcascade_frontalface_default.xml # OpenCV Haar Cascade Face Detector
-│   ├── yolo11n.pt                          # YOLOv11 Nano (hoặc yolo11_best.pt sau fine-tune)
 │   └── affectnet_emotion.yaml              # Cấu hình 7 lớp cảm xúc chuẩn YOLO
 ├── backend/                                # Máy chủ AI Python Flask (:5000)
-│   ├── app.py                              # REST API: /predict, /api/logs, /api/sessions, /api/analytics, /api/models
+│   ├── app.py                              # API: /predict, /api/models, /api/test-dataset, /api/logs, /api/sessions, /api/analytics
 │   └── templates/index.html                # Giao diện HTML dự phòng
 ├── react-emotion-auth-app/                 # Ứng dụng Web React + Vite (:3000) & Auth (:5001)
-│   ├── src/pages/EmotionDetector.jsx       # Tab 1: Live Detector (3 cấp độ + đổi Model + Auto-Log + Snapshot)
-│   ├── src/pages/HistoryAnalytics.jsx      # Tab 2: Dashboard Chart.js (4 KPI + Doughnut + Line + Bảng đối chuẩn)
+│   ├── src/pages/EmotionDetector.jsx       # Tab 1: Giao diện đủ 3 Cấp độ (Test Dataset, Upload Ảnh, Webcam Realtime)
+│   ├── src/pages/HistoryAnalytics.jsx      # Tab 2: Dashboard Chart.js & Bảng đối chuẩn MongoDB
 │   ├── src/components/                     # Navbar, LoginForm, ProtectedRoute
 │   ├── server/                             # Node.js Express + JWT Auth Server (:5001)
-│   └── prisma/                             # SQLite Schema & Database (User Auth)
-├── scripts/                                # Script huấn luyện, test webcam & benchmark
+│   └── prisma/                             # SQLite Schema (User Auth)
+├── test_dataset/                           # 140 ảnh Test thật chưa huấn luyện (7 thư mục cảm xúc)
+├── notebooks/                              # Notebook huấn luyện YOLOv11 trên AffectNet
+│   └── Train_YOLOv11_AffectNet_Colab.ipynb
+├── scripts/                                # Script test offline, benchmark & tạo báo cáo
 │   ├── test_cam.py                         # Test OpenCV Webcam với Custom CNN
-│   ├── webcam_yolo11.py                    # Test OpenCV Webcam với YOLOv11
-│   ├── train_yolo11.py                     # Huấn luyện/fine-tune YOLOv11 -> yolo11_best.pt
-│   └── benchmark_models.py                 # Benchmark độc lập CNN vs YOLOv11
-├── docs/                                   # Tài liệu kiến trúc & kết quả thực nghiệm
-│   ├── TECHSTACK.md                        # Chi tiết công nghệ
+│   ├── webcam_yolo11.py                    # Test OpenCV Webcam với YOLOv11 (yolo11_best.pt)
+│   ├── train_yolo11.py                     # Script train YOLOv11
+│   ├── benchmark_models.py                 # Đo thật Accuracy, Macro F1, Confusion Matrix, Latency, FPS, RAM/CPU
+│   └── generate_week15_docs.py             # Tạo file Word báo cáo & biểu đồ đối chuẩn
+├── docs/                                   # Tài liệu, Biểu đồ, Báo cáo Word & Slide
+│   ├── Bao_Cao_Do_An_Nhom10.docx           # Báo cáo cuối kỳ hoàn chỉnh (A4)
+│   ├── SLIDE_THUYET_TRINH.md               # Dàn ý 12 Slide bảo vệ
 │   ├── SYSTEM_ARCHITECTURE.md              # Sơ đồ kiến trúc 4 tầng & Sequence Diagram
-│   └── BENCHMARK_REPORT.md                 # Báo cáo kết quả đo benchmark
+│   ├── BENCHMARK_REPORT.md                 # Bảng số liệu đối chuẩn thực tế
+│   ├── TECHSTACK.md                        # Chi tiết ngăn xếp công nghệ
+│   ├── charts/                             # Biểu đồ đối chuẩn & Confusion Matrix CNN / YOLOv11
+│   └── training_results_yolo11/            # Kết quả train 25 epochs của YOLOv11
+├── Ke_Hoach_Thuc_Hien_Do_An_Nhom10_100.docx# Bảng kế hoạch thực hiện hoàn thành 100% (A4)
 ├── docker-compose.yml                      # Container MongoDB (:27017) & Mongo Express (:8081)
 ├── benchmark_models.py                     # Wrapper chạy nhanh benchmark từ thư mục gốc
 ├── app.py                                  # Wrapper khởi chạy nhanh Flask từ thư mục gốc
 ├── run_all.bat                             # Script khởi động nhanh 1-Click trên Windows
-├── TEST_CASES.md                           # Bộ kịch bản kiểm thử toàn diện 3 cấp độ & Edge cases
+├── TEST_CASES.md                           # 19 Test Cases kiểm thử 3 cấp độ & Edge cases
 └── DEMO_SCRIPT.md                          # Kịch bản thuyết trình & Demo 5–7 phút trước hội đồng
 ```
 
 ---
 
-## 3. Yêu Cầu Môi Trường & Cài Đặt
+## 4. Yêu Cầu Môi Trường & Cài Đặt
 
 ### Yêu cầu tiên quyết
 - **Python 3.10+** (khuyến nghị dùng môi trường ảo `.venv`)
@@ -63,7 +96,7 @@ emotion_detector_app/
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install flask flask-cors pymongo torch torchvision opencv-python ultralytics psutil numpy
+pip install flask flask-cors pymongo torch torchvision opencv-python ultralytics psutil numpy matplotlib
 ```
 
 ### Bước 2: Cài đặt thư viện Frontend React & Auth Server
@@ -77,7 +110,7 @@ cd ..
 
 ---
 
-## 4. Hướng Dẫn Khởi Chạy Hệ Thống
+## 5. Hướng Dẫn Khởi Chạy Hệ Thống
 
 ### Bước 1: Khởi chạy Cơ sở dữ liệu MongoDB (Docker Compose)
 ```powershell
@@ -86,39 +119,25 @@ docker-compose up -d
 - **MongoDB:** `localhost:27017` (Database: `emotion_db`)
 - **Mongo Express Web UI:** `http://localhost:8081` (Username: `admin` | Password: `password123`)
 
-### Bước 2: Khởi chạy Flask Backend & React Frontend
+### Bước 2: Khởi chạy toàn bộ ứng dụng (Flask `:5000` + Auth `:5001` + React `:3000`)
 - **Cách 1 (Khuyên dùng — 1-Click trên Windows):** Nhấp đúp file **`run_all.bat`** ở thư mục gốc.
-- **Cách 2 (Chạy thủ công trên 2 cửa sổ Terminal):**
+- **Cách 2 (Chạy 1 lệnh duy nhất trong Terminal):**
   ```powershell
-  # Terminal 1: Chạy Python Flask AI Server (:5000)
-  .\.venv\Scripts\python.exe app.py
-  ```
-  ```powershell
-  # Terminal 2: Chạy React Frontend (:3000) & Node Auth Server (:5001)
   npm run dev
   ```
 - Mở trình duyệt truy cập: **`http://localhost:3000`**
 
 ---
 
-## 5. Hướng Dẫn Chuyển Đổi Giữa 2 Mô Hình (Custom CNN vs YOLOv11)
+## 6. Chạy Kiểm Thử Độc Lập & Tài Liệu Báo Cáo
 
-1. Đăng nhập tài khoản tại `http://localhost:3000/login` (hoặc đăng ký tài khoản mới).
-2. Tại thanh điều khiển trên cùng của tab **Live Detector**, chọn mô hình trong danh sách Dropdown:
-   - **`Model 1: Custom CNN (FER-2013)`**: Dùng OpenCV Haar Cascade + PyTorch `fer2013_model.pth` (nhanh, nhẹ trên CPU).
-   - **`Model 2: YOLOv11 + Cảm xúc (AffectNet)`**: Dùng Ultralytics `yolo11_best.pt` (tự động fallback `yolo11n.pt` nếu chưa có file fine-tune) — nhận diện ổn định hơn ở góc nghiêng và điều kiện ánh sáng phức tạp.
-   - **`Model 3: YOLOv11 Đa vật thể & Cảm xúc`**: Kết hợp nhận diện đồng thời 80 lớp vật thể COCO và 7 cảm xúc khuôn mặt.
-3. Hệ thống tự động đo và hiển thị trực tiếp **FPS** và **Inference Latency (`ms/frame`)** cho từng mô hình. Khi bật **Auto-Log DB**, toàn bộ dữ liệu hiệu năng được lưu vào MongoDB để đối chuẩn tự động tại tab **History & Analytics**.
-
----
-
-## 6. Chạy Benchmark & Tài Liệu Báo Cáo
-
-- **Chạy đo chuẩn độc lập 2 mô hình (sinh `benchmark_results.json` & bảng terminal):**
+- **Chạy lại Benchmark đo thật trên `test_dataset/` (sinh `benchmark_results.json` & Confusion Matrix):**
   ```powershell
-  .\.venv\Scripts\python.exe benchmark_models.py --frames 30
+  .\.venv\Scripts\python.exe benchmark_models.py
   ```
-  *(Có thể truyền thư mục ảnh kiểm thử thật bằng tham số `--images-dir path/to/test_images`)*
-- **Xem bộ Test Case kiểm thử 3 cấp độ:** [`TEST_CASES.md`](TEST_CASES.md)
-- **Xem Kịch bản Demo 5–7 phút & Bảng kết luận CNN vs YOLOv11:** [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md)
-- **Xem Sơ đồ Kiến trúc Hệ thống:** [`docs/SYSTEM_ARCHITECTURE.md`](docs/SYSTEM_ARCHITECTURE.md)
+- **Kiểm thử Webcam Offline bằng OpenCV:**
+  ```powershell
+  .\.venv\Scripts\python.exe test_cam.py        # Custom CNN (fer2013_model.pth)
+  .\.venv\Scripts\python.exe webcam_yolo11.py   # YOLOv11 (yolo11_best.pt)
+  ```
+- **Tài liệu đồ án:** [`TEST_CASES.md`](TEST_CASES.md) • [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) • [`docs/SYSTEM_ARCHITECTURE.md`](docs/SYSTEM_ARCHITECTURE.md) • [`docs/SLIDE_THUYET_TRINH.md`](docs/SLIDE_THUYET_TRINH.md)
