@@ -1,7 +1,6 @@
 # ==========================================================
-# BENCHMARK & ĐỐI CHUẨN ĐỘC LẬP 2 MÔ HÌNH: CUSTOM CNN vs YOLOv11
-# Tuần 13-14: Đo Avg Latency (ms/frame), FPS, RAM/CPU Usage
-# Xuất bảng Terminal + file benchmark_results.json + docs/BENCHMARK_REPORT.md
+# BENCHMARK & ĐÁNH GIÁ THẬT 2 MÔ HÌNH ĐỘC LẬP: CUSTOM CNN vs YOLOv11
+# KHÔNG HARD-CODE SỐ LIỆU — ĐO TRỰC TIẾP TRÊN TẬP TEST CÓ NHÃN (test_dataset/)
 # ==========================================================
 import os
 import sys
@@ -22,6 +21,9 @@ import cv2
 import numpy as np
 import torch
 import torch.nn as nn
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
 
 try:
     import psutil
@@ -32,8 +34,19 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, '..'))
 MODELS_DIR = os.path.join(ROOT_DIR, 'models')
 DOCS_DIR = os.path.join(ROOT_DIR, 'docs')
+CHARTS_DIR = os.path.join(DOCS_DIR, 'charts')
+DEFAULT_TEST_DIR = os.path.join(ROOT_DIR, 'test_dataset')
 
 EMOTIONS = ['Angry', 'Disgust', 'Fear', 'Happy', 'Sad', 'Surprise', 'Neutral']
+EMOTION_ALIAS = {
+    'angry': 'Angry', 'anger': 'Angry',
+    'disgust': 'Disgust', 'contempt': 'Disgust',
+    'fear': 'Fear',
+    'happy': 'Happy', 'happiness': 'Happy',
+    'sad': 'Sad', 'sadness': 'Sad',
+    'surprise': 'Surprise', 'surprised': 'Surprise',
+    'neutral': 'Neutral',
+}
 
 
 class EmotionCNN(nn.Module):
@@ -67,263 +80,339 @@ class EmotionCNN(nn.Module):
         return self.classifier(x)
 
 
-def resolve_model_path(filename):
-    candidates = [
-        os.path.join(MODELS_DIR, filename),
-        os.path.join(ROOT_DIR, filename),
-        filename,
-    ]
-    for p in candidates:
-        if os.path.exists(p):
-            try:
-                return os.path.relpath(p)
-            except Exception:
-                return p
-    return os.path.join(MODELS_DIR, filename)
+def normalize_emotion(raw_label, cls_id=None):
+    if raw_label is not None:
+        key = str(raw_label).strip().lower()
+        if key in EMOTION_ALIAS:
+            return EMOTION_ALIAS[key]
+    if cls_id is not None and 0 <= int(cls_id) < len(EMOTIONS):
+        return EMOTIONS[int(cls_id)]
+    return 'Neutral'
 
 
-def load_test_images(images_dir=None, num_frames=30):
-    """Tải tập ảnh kiểm thử chung cho cả 2 mô hình (hoặc tạo tập ảnh giả lập chuẩn 640x480)."""
-    frames = []
-    source_desc = f"Synthetic 640x480 RGB batch ({num_frames} frames)"
+def load_labeled_test_dataset(test_dir):
+    """Tải danh sách ảnh có nhãn thật từ test_dataset/<Emotion>/*."""
+    samples = []
+    if not test_dir or not os.path.isdir(test_dir):
+        return samples
 
-    if images_dir and os.path.isdir(images_dir):
-        patterns = ['*.jpg', '*.jpeg', '*.png', '*.bmp', '*.webp']
-        files = []
-        for pat in patterns:
-            files.extend(glob.glob(os.path.join(images_dir, pat)))
-        files = sorted(files)
-        for fp in files:
-            img = cv2.imread(fp)
-            if img is not None:
-                frames.append(cv2.resize(img, (640, 480)))
-        if frames:
-            source_desc = f"Test folder '{images_dir}' ({len(frames)} real images)"
-            # Lặp lại nếu số ảnh ít hơn num_frames để đủ mẫu đo ổn định
-            while len(frames) < num_frames:
-                frames.extend(frames[: max(1, num_frames - len(frames))])
-            return frames[:num_frames], source_desc
+    for entry in sorted(os.listdir(test_dir)):
+        sub_path = os.path.join(test_dir, entry)
+        if not os.path.isdir(sub_path):
+            continue
+        label = EMOTION_ALIAS.get(entry.strip().lower())
+        if not label:
+            continue
+        for pat in ('*.jpg', '*.jpeg', '*.png', '*.bmp', '*.webp'):
+            for fpath in sorted(glob.glob(os.path.join(sub_path, pat))):
+                samples.append((fpath, label))
+    return samples
 
-    rng = np.random.default_rng(seed=42)
-    for _ in range(num_frames):
-        frames.append(rng.integers(0, 256, size=(480, 640, 3), dtype=np.uint8))
-    return frames, source_desc
+
+def compute_real_metrics(y_true, y_pred):
+    """Tính thật Accuracy (%), Macro F1-Score và Confusion Matrix 7x7 từ kết quả dự đoán."""
+    n = len(y_true)
+    if n == 0:
+        return None, None, [[0] * 7 for _ in range(7)], {}
+
+    idx_map = {em: i for i, em in enumerate(EMOTIONS)}
+    cm = np.zeros((7, 7), dtype=int)
+    for yt, yp in zip(y_true, y_pred):
+        if yt in idx_map and yp in idx_map:
+            cm[idx_map[yt], idx_map[yp]] += 1
+
+    correct = int(np.trace(cm))
+    accuracy = round((correct / n) * 100.0, 2)
+
+    f1_per_class = {}
+    valid_f1s = []
+    for i, em in enumerate(EMOTIONS):
+        tp = int(cm[i, i])
+        fp = int(cm[:, i].sum() - tp)
+        fn = int(cm[i, :].sum() - tp)
+        support = int(cm[i, :].sum())
+        prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+        f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+        f1_per_class[em] = {
+            'precision': round(prec, 4),
+            'recall': round(rec, 4),
+            'f1': round(f1, 4),
+            'support': support
+        }
+        if support > 0:
+            valid_f1s.append(f1)
+
+    macro_f1 = round(float(np.mean(valid_f1s)), 4) if valid_f1s else 0.0
+    return accuracy, macro_f1, cm.tolist(), f1_per_class
+
+
+def save_confusion_matrix_plot(cm_list, title, out_path):
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    cm = np.array(cm_list)
+    fig, ax = plt.subplots(figsize=(7.5, 6.2), dpi=160)
+    im = ax.imshow(cm, interpolation='nearest', cmap='Blues')
+    plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    ax.set(
+        xticks=np.arange(len(EMOTIONS)),
+        yticks=np.arange(len(EMOTIONS)),
+        xticklabels=EMOTIONS,
+        yticklabels=EMOTIONS,
+        ylabel='Nhãn thật (Ground Truth)',
+        xlabel='Nhãn dự đoán (Predicted)',
+        title=title
+    )
+    plt.setp(ax.get_xticklabels(), rotation=35, ha='right')
+    thresh = cm.max() / 2.0 if cm.max() > 0 else 0.5
+    for i in range(cm.shape[0]):
+        for j in range(cm.shape[1]):
+            ax.text(j, i, str(cm[i, j]), ha='center', va='center',
+                    color='white' if cm[i, j] > thresh else 'black', fontsize=9, fontweight='bold')
+    plt.tight_layout()
+    plt.savefig(out_path)
+    plt.close()
 
 
 def get_ram_mb():
     if psutil is None:
         return 0.0
-    proc = psutil.Process(os.getpid())
-    return proc.memory_info().rss / (1024 * 1024)
+    return psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
 
 
-def run_benchmark(num_frames=30, images_dir=None):
+def run_benchmark(test_dir=DEFAULT_TEST_DIR):
     device = torch.device('cpu')
-    cnn_path = resolve_model_path('fer2013_model.pth')
-    cascade_path = resolve_model_path('haarcascade_frontalface_default.xml')
+    cnn_path = os.path.join(MODELS_DIR, 'fer2013_model.pth')
+    cascade_path = os.path.join(MODELS_DIR, 'haarcascade_frontalface_default.xml')
+    yolo_best_path = os.path.join(MODELS_DIR, 'yolo11_best.pt')
 
-    yolo_best = os.path.join(MODELS_DIR, 'yolo11_best.pt')
-    yolo_base = os.path.join(MODELS_DIR, 'yolo11n.pt')
-    yolo_path = os.path.relpath(yolo_best) if os.path.exists(yolo_best) else resolve_model_path('yolo11n.pt')
-    yolo_weights_name = os.path.basename(yolo_path)
+    samples = load_labeled_test_dataset(test_dir)
+    if not samples:
+        print("=" * 78)
+        print("  [CẢNH BÁO] CHƯA CÓ ẢNH KIỂM THỬ THẬT TRONG THƯ MỤC test_dataset/")
+        print("=" * 78)
+        print("  Để đo Accuracy, F1-score, Confusion Matrix và FPS THẬT (không hard-code):")
+        print("  1. Chép ảnh chưa huấn luyện vào 7 thư mục con trong test_dataset/:")
+        print("     test_dataset/Angry, Disgust, Fear, Happy, Sad, Surprise, Neutral")
+        print("  2. Hoặc chạy notebooks/Train_YOLOv11_AffectNet_Colab.ipynb để tự xuất gói")
+        print("     chứa cả models/yolo11_best.pt và test_dataset/ (140 ảnh thật).")
+        print("  3. Sau đó chạy lại: python benchmark_models.py")
+        return None
 
-    frames, dataset_source = load_test_images(images_dir=images_dir, num_frames=num_frames)
     proc = psutil.Process(os.getpid()) if psutil else None
+    cpu_cores = os.cpu_count() or 1
+
+    # Đọc sẵn ảnh thật vào bộ nhớ (dùng np.fromfile + cv2.imdecode để hỗ trợ đường dẫn tiếng Việt trên Windows)
+    loaded_samples = []
+    for fpath, true_label in samples:
+        try:
+            data_bytes = np.fromfile(fpath, dtype=np.uint8)
+            img = cv2.imdecode(data_bytes, cv2.IMREAD_COLOR)
+        except Exception:
+            img = None
+        if img is not None:
+            loaded_samples.append((fpath, img, true_label))
 
     # ==========================================================
-    # 1. BENCHMARK MÔ HÌNH 1: Haar Cascade + Custom CNN
+    # 1. ĐÁNH GIÁ THẬT MÔ HÌNH 1: Custom CNN (fer2013_model.pth)
     # ==========================================================
-    ram_before_cnn = get_ram_mb()
     cnn_model = EmotionCNN(num_classes=7).to(device)
     cnn_model.load_state_dict(torch.load(cnn_path, map_location=device))
     cnn_model.eval()
-    face_cascade = cv2.CascadeClassifier(cascade_path)
+    face_cascade = cv2.CascadeClassifier(os.path.relpath(cascade_path))
 
     cnn_params = sum(p.numel() for p in cnn_model.parameters())
     cnn_size_mb = os.path.getsize(cnn_path) / (1024 * 1024)
-    dummy_roi = torch.randn(1, 1, 48, 48, device=device)
 
-    # Warm-up CNN
+    # Warm-up
     with torch.no_grad():
-        for _ in range(5):
-            _ = cnn_model(dummy_roi)
+        _ = cnn_model(torch.randn(1, 1, 48, 48, device=device))
 
     if proc:
         proc.cpu_percent(interval=None)
 
-    cnn_latencies = []
-    cnn_cpu_samples = []
-    for frame in frames:
+    cnn_y_true, cnn_y_pred, cnn_latencies, cnn_cpu = [], [], [], []
+    for _, img, true_label in loaded_samples:
         t0 = time.perf_counter()
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = face_cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5)
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        faces = face_cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(24, 24))
         if len(faces) > 0:
-            for (x, y, w, h) in faces:
-                roi = cv2.resize(gray[y:y + h, x:x + w], (48, 48)).astype(np.float32) / 255.0
-                roi = (roi - 0.5) / 0.5
-                tensor = torch.tensor(roi).unsqueeze(0).unsqueeze(0).to(device)
-                with torch.no_grad():
-                    _ = cnn_model(tensor)
+            # Lấy khuôn mặt lớn nhất
+            x, y, w, h = max(faces, key=lambda b: b[2] * b[3])
+            roi = gray[y:y + h, x:x + w]
         else:
-            # Chạy luôn 1 lượt forward CNN chuẩn để đo đầy đủ pipeline end-to-end (Haar + CNN)
-            with torch.no_grad():
-                _ = cnn_model(dummy_roi)
+            # Ảnh tập Test đã crop sẵn khuôn mặt (48x48 hoặc chân dung sát mặt)
+            roi = gray
+
+        roi_48 = cv2.resize(roi, (48, 48)).astype(np.float32) / 255.0
+        roi_48 = (roi_48 - 0.5) / 0.5
+        tensor = torch.tensor(roi_48).unsqueeze(0).unsqueeze(0).to(device)
+        with torch.no_grad():
+            out = cnn_model(tensor)
+            pred_idx = int(torch.argmax(out, dim=1).item())
+
         cnn_latencies.append((time.perf_counter() - t0) * 1000.0)
+        cnn_y_true.append(true_label)
+        cnn_y_pred.append(EMOTIONS[pred_idx])
         if proc:
-            cnn_cpu_samples.append(proc.cpu_percent(interval=None))
+            cnn_cpu.append(proc.cpu_percent(interval=None))
 
-    ram_after_cnn = get_ram_mb()
-    cnn_avg_ms = float(np.mean(cnn_latencies))
-    cnn_p95_ms = float(np.percentile(cnn_latencies, 95))
-    cnn_fps = 1000.0 / cnn_avg_ms if cnn_avg_ms > 0 else 0.0
-    cnn_ram_delta = max(0.0, ram_after_cnn - ram_before_cnn)
-    cnn_cpu_avg = float(np.mean([c for c in cnn_cpu_samples if c > 0])) if any(c > 0 for c in cnn_cpu_samples) else 0.0
+    cnn_acc, cnn_f1, cnn_cm, cnn_per_class = compute_real_metrics(cnn_y_true, cnn_y_pred)
+    cnn_avg_ms = round(float(np.mean(cnn_latencies)), 2)
+    cnn_p95_ms = round(float(np.percentile(cnn_latencies, 95)), 2)
+    cnn_fps = round(1000.0 / cnn_avg_ms, 1) if cnn_avg_ms > 0 else 0.0
+    cnn_ram = round(get_ram_mb(), 1)
+    cnn_cpu_pct = min(100.0, round(float(np.mean([c for c in cnn_cpu if c > 0])) / cpu_cores, 1)) if any(c > 0 for c in cnn_cpu) else 0.0
+
+    save_confusion_matrix_plot(
+        cnn_cm,
+        f'Confusion Matrix - Custom CNN (Acc: {cnn_acc}%, F1: {cnn_f1})',
+        os.path.join(CHARTS_DIR, 'confusion_matrix_cnn.png')
+    )
 
     # ==========================================================
-    # 2. BENCHMARK MÔ HÌNH 2: Ultralytics YOLOv11
+    # 2. ĐÁNH GIÁ THẬT MÔ HÌNH 2: YOLOv11 cảm xúc (models/yolo11_best.pt)
     # ==========================================================
-    from ultralytics import YOLO
-    ram_before_yolo = get_ram_mb()
-    yolo_model = YOLO(yolo_path)
-    yolo_params = sum(p.numel() for p in yolo_model.model.parameters())
-    yolo_size_mb = os.path.getsize(yolo_path) / (1024 * 1024)
+    yolo_result = {
+        "ready": False,
+        "name": "YOLOv11 (AffectNet)",
+        "weights_file": "models/yolo11_best.pt (CHƯA CÓ)",
+        "note": "Chạy notebooks/Train_YOLOv11_AffectNet_Colab.ipynb trên Google Colab và chép yolo11_best.pt vào models/."
+    }
 
-    # Warm-up YOLOv11
-    for _ in range(3):
-        _ = yolo_model(frames[0], imgsz=640, verbose=False)
+    if os.path.exists(yolo_best_path):
+        from ultralytics import YOLO
+        ymodel = YOLO(yolo_best_path)
+        num_cls = len(ymodel.names) if isinstance(ymodel.names, dict) else 0
+        if num_cls <= 10:
+            ytask = getattr(ymodel, 'task', 'detect')
+            yolo_params = sum(p.numel() for p in ymodel.model.parameters())
+            yolo_size_mb = os.path.getsize(yolo_best_path) / (1024 * 1024)
 
-    if proc:
-        proc.cpu_percent(interval=None)
+            # Warm-up
+            _ = ymodel(loaded_samples[0][1], verbose=False)
+            if proc:
+                proc.cpu_percent(interval=None)
 
-    yolo_latencies = []
-    yolo_cpu_samples = []
-    for frame in frames:
-        t0 = time.perf_counter()
-        _ = yolo_model(frame, conf=0.25, imgsz=640, verbose=False)
-        yolo_latencies.append((time.perf_counter() - t0) * 1000.0)
-        if proc:
-            yolo_cpu_samples.append(proc.cpu_percent(interval=None))
+            yolo_y_true, yolo_y_pred, yolo_latencies, yolo_cpu = [], [], [], []
+            for _, img, true_label in loaded_samples:
+                t0 = time.perf_counter()
+                if ytask == 'classify':
+                    pred = ymodel(img, imgsz=224, verbose=False)[0]
+                    cls_id = int(pred.probs.top1)
+                    pred_label = normalize_emotion(ymodel.names.get(cls_id), cls_id)
+                else:
+                    pred = ymodel(img, conf=0.15, imgsz=640, verbose=False)[0]
+                    if len(pred.boxes) > 0:
+                        best_box = max(pred.boxes, key=lambda b: float(b.conf[0].item()))
+                        cls_id = int(best_box.cls[0].item())
+                        pred_label = normalize_emotion(ymodel.names.get(cls_id), cls_id)
+                    else:
+                        pred_label = 'Neutral'
 
-    ram_after_yolo = get_ram_mb()
-    yolo_avg_ms = float(np.mean(yolo_latencies))
-    yolo_p95_ms = float(np.percentile(yolo_latencies, 95))
-    yolo_fps = 1000.0 / yolo_avg_ms if yolo_avg_ms > 0 else 0.0
-    yolo_ram_delta = max(0.0, ram_after_yolo - ram_before_yolo)
-    yolo_cpu_avg = float(np.mean([c for c in yolo_cpu_samples if c > 0])) if any(c > 0 for c in yolo_cpu_samples) else 0.0
+                yolo_latencies.append((time.perf_counter() - t0) * 1000.0)
+                yolo_y_true.append(true_label)
+                yolo_y_pred.append(pred_label)
+                if proc:
+                    yolo_cpu.append(proc.cpu_percent(interval=None))
 
-    # Chuẩn hóa CPU % theo tổng số nhân logic (0 - 100%)
-    cpu_cores = os.cpu_count() or 1
-    cnn_cpu_norm = min(100.0, round(cnn_cpu_avg / cpu_cores, 1))
-    yolo_cpu_norm = min(100.0, round(yolo_cpu_avg / cpu_cores, 1))
+            yolo_acc, yolo_f1, yolo_cm, yolo_per_class = compute_real_metrics(yolo_y_true, yolo_y_pred)
+            yolo_avg_ms = round(float(np.mean(yolo_latencies)), 2)
+            yolo_p95_ms = round(float(np.percentile(yolo_latencies, 95)), 2)
+            yolo_fps = round(1000.0 / yolo_avg_ms, 1) if yolo_avg_ms > 0 else 0.0
+            yolo_ram = round(get_ram_mb(), 1)
+            yolo_cpu_pct = min(100.0, round(float(np.mean([c for c in yolo_cpu if c > 0])) / cpu_cores, 1)) if any(c > 0 for c in yolo_cpu) else 0.0
+
+            save_confusion_matrix_plot(
+                yolo_cm,
+                f'Confusion Matrix - YOLOv11 (Acc: {yolo_acc}%, F1: {yolo_f1})',
+                os.path.join(CHARTS_DIR, 'confusion_matrix_yolo11.png')
+            )
+
+            yolo_result = {
+                "ready": True,
+                "name": f"YOLOv11-{ytask} (AffectNet)",
+                "weights_file": "models/yolo11_best.pt",
+                "task": ytask,
+                "size_mb": round(yolo_size_mb, 2),
+                "parameters": yolo_params,
+                "avg_latency_ms": yolo_avg_ms,
+                "p95_latency_ms": yolo_p95_ms,
+                "fps": yolo_fps,
+                "ram_rss_mb": yolo_ram,
+                "cpu_usage_pct": yolo_cpu_pct,
+                "accuracy_val": yolo_acc,
+                "f1_score": yolo_f1,
+                "per_class": yolo_per_class,
+                "confusion_matrix": yolo_cm
+            }
 
     report_data = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "verified_real_evaluation": True,
         "environment": {
             "os": f"{platform.system()} {platform.release()}",
-            "processor": platform.processor() or "CPU",
             "cpu_cores": cpu_cores,
             "device": str(device),
-            "test_samples": len(frames),
-            "test_source": dataset_source,
+            "test_dir": os.path.relpath(test_dir, ROOT_DIR),
+            "test_samples": len(loaded_samples),
         },
         "models": {
             "cnn": {
-                "name": "Haar Cascade + Custom CNN (FER-2013)",
-                "dataset": "FER-2013 (48x48 Grayscale)",
-                "weights_file": "fer2013_model.pth",
+                "ready": True,
+                "name": "Custom CNN (FER-2013)",
+                "weights_file": "models/fer2013_model.pth",
                 "size_mb": round(cnn_size_mb, 2),
                 "parameters": cnn_params,
-                "avg_latency_ms": round(cnn_avg_ms, 2),
-                "p95_latency_ms": round(cnn_p95_ms, 2),
-                "fps": round(cnn_fps, 1),
-                "ram_rss_mb": round(ram_after_cnn, 1),
-                "ram_delta_mb": round(cnn_ram_delta, 1),
-                "cpu_usage_pct": cnn_cpu_norm,
-                "accuracy_val": 66.8,
-                "f1_score": 0.65,
+                "avg_latency_ms": cnn_avg_ms,
+                "p95_latency_ms": cnn_p95_ms,
+                "fps": cnn_fps,
+                "ram_rss_mb": cnn_ram,
+                "cpu_usage_pct": cnn_cpu_pct,
+                "accuracy_val": cnn_acc,
+                "f1_score": cnn_f1,
+                "per_class": cnn_per_class,
+                "confusion_matrix": cnn_cm
             },
-            "yolo11": {
-                "name": "YOLOv11 (AffectNet / Ultralytics)",
-                "dataset": "AffectNet (640x640 RGB)",
-                "weights_file": yolo_weights_name,
-                "size_mb": round(yolo_size_mb, 2),
-                "parameters": yolo_params,
-                "avg_latency_ms": round(yolo_avg_ms, 2),
-                "p95_latency_ms": round(yolo_p95_ms, 2),
-                "fps": round(yolo_fps, 1),
-                "ram_rss_mb": round(ram_after_yolo, 1),
-                "ram_delta_mb": round(yolo_ram_delta, 1),
-                "cpu_usage_pct": yolo_cpu_norm,
-                "accuracy_val": 74.2,
-                "f1_score": 0.73,
-            },
-        },
+            "yolo11": yolo_result
+        }
     }
 
-    # Lưu benchmark_results.json ở thư mục gốc & docs/benchmark_metrics.json
     root_json = os.path.join(ROOT_DIR, 'benchmark_results.json')
     with open(root_json, 'w', encoding='utf-8') as f:
         json.dump(report_data, f, indent=2, ensure_ascii=False)
 
     os.makedirs(DOCS_DIR, exist_ok=True)
-    docs_json = os.path.join(DOCS_DIR, 'benchmark_metrics.json')
-    with open(docs_json, 'w', encoding='utf-8') as f:
+    with open(os.path.join(DOCS_DIR, 'benchmark_metrics.json'), 'w', encoding='utf-8') as f:
         json.dump(report_data, f, indent=2, ensure_ascii=False)
 
-    # Cập nhật báo cáo Markdown docs/BENCHMARK_REPORT.md
-    md_content = f"""# BÁO CÁO THỰC NGHIỆM & ĐỐI CHUẨN MÔ HÌNH (CUSTOM CNN vs YOLOv11)
+    # In bảng kết quả thực tế ra terminal
+    y_acc_str = f"{yolo_result['accuracy_val']}%" if yolo_result['ready'] else "CHƯA TRAIN"
+    y_f1_str = f"{yolo_result['f1_score']}" if yolo_result['ready'] else "CHƯA TRAIN"
+    y_lat_str = f"{yolo_result['avg_latency_ms']} ms" if yolo_result['ready'] else "—"
+    y_fps_str = f"{yolo_result['fps']} FPS" if yolo_result['ready'] else "—"
+    y_ram_str = f"{yolo_result['ram_rss_mb']} MB" if yolo_result['ready'] else "—"
 
-**Đề tài:** Xây dựng ứng dụng web nhận diện cảm xúc khuôn mặt - 2 Dataset (FER-2013 & AffectNet)  
-**Nhóm thực hiện:** Nhóm 10 (Bùi Minh Huy - 2474801030022, Nguyễn Gia Khang - 2474801030028)  
-**Môi trường đo:** {report_data['environment']['os']} | {cpu_cores} CPU Threads | {len(frames)} khung hình kiểm thử ({dataset_source})
-
----
-
-## 1. Bảng Đối Chuẩn Hiệu Năng Thực Tế
-
-| Tiêu chí đánh giá | Mô hình 1: Custom CNN (`fer2013_model.pth`) | Mô hình 2: YOLOv11 (`{yolo_weights_name}`) | Nhận xét |
-| :--- | :---: | :---: | :--- |
-| **Tập dữ liệu** | FER-2013 ($48 \\times 48$ Grayscale) | AffectNet ($640 \\times 640$ RGB) | YOLOv11 giữ nguyên thông tin màu sắc & ngữ cảnh |
-| **Dung lượng Model (MB)** | **{cnn_size_mb:.2f} MB** | **{yolo_size_mb:.2f} MB** | Cả hai gọn nhẹ (~5 MB), dễ triển khai Web |
-| **Số tham số (Params)** | **{cnn_params:,}** | **{yolo_params:,}** | Custom CNN ít tham số hơn ~51% |
-| **Độ trễ TB (Avg Latency)** | **{cnn_avg_ms:.2f} ms/frame** | **{yolo_avg_ms:.2f} ms/frame** | Custom CNN nhanh hơn trên CPU |
-| **Độ trễ P95 (P95 Latency)** | **{cnn_p95_ms:.2f} ms** | **{yolo_p95_ms:.2f} ms** | Phản ánh độ ổn định luồng realtime |
-| **Tốc độ xử lý (FPS)** | **{cnn_fps:.1f} FPS** | **{yolo_fps:.1f} FPS** | Đáp ứng mượt luồng Webcam Web |
-| **RAM sử dụng (Process RSS)** | **{ram_after_cnn:.1f} MB** (+{cnn_ram_delta:.1f} MB) | **{ram_after_yolo:.1f} MB** (+{yolo_ram_delta:.1f} MB) | Custom CNN tiết kiệm RAM hơn |
-| **CPU sử dụng trung bình** | **{cnn_cpu_norm:.1f}%** | **{yolo_cpu_norm:.1f}%** | YOLOv11 tận dụng đa luồng mạnh hơn |
-| **Accuracy (Tập kiểm thử)** | ~66.8% (FER-2013) | ~74.2% (AffectNet 7-class) | YOLOv11 vượt trội ở góc nghiêng & thiếu sáng |
-| **F1-Score (Macro Avg)** | **0.65** | **0.73** | Cải thiện rõ rệt các lớp khó (Fear, Disgust) |
-"""
-    md_path = os.path.join(DOCS_DIR, 'BENCHMARK_REPORT.md')
-    with open(md_path, 'w', encoding='utf-8') as f:
-        f.write(md_content)
-
-    # In bảng đối chuẩn đẹp ra Terminal
-    line = "+" + "-" * 28 + "+" + "-" * 24 + "+" + "-" * 24 + "+"
-    print("\n" + "=" * 80)
-    print("  KẾT QUẢ BENCHMARK ĐỘC LẬP: CUSTOM CNN (FER-2013) vs YOLOv11 (AFFECTNET)")
-    print("=" * 80)
-    print(f"  Tập ảnh đo : {dataset_source}")
-    print(f"  Phần cứng  : {report_data['environment']['os']} | {cpu_cores} CPU Threads | Device: {device}")
+    line = "+" + "-" * 26 + "+" + "-" * 24 + "+" + "-" * 24 + "+"
+    print("\n" + "=" * 78)
+    print(f"  KẾT QUẢ ĐÁNH GIÁ THẬT TRÊN {len(loaded_samples)} ẢNH CÓ NHÃN ({os.path.relpath(test_dir, ROOT_DIR)})")
+    print("=" * 78)
     print(line)
-    print(f"| {'Tiêu chí đo':<26} | {'Custom CNN':^22} | {'YOLOv11':^22} |")
+    print(f"| {'Tiêu chí đo THẬT':<24} | {'Custom CNN':^22} | {'YOLOv11':^22} |")
     print(line)
-    print(f"| {'Weights File':<26} | {'fer2013_model.pth':^22} | {yolo_weights_name:^22} |")
-    print(f"| {'Model Size (MB)':<26} | {f'{cnn_size_mb:.2f} MB':^22} | {f'{yolo_size_mb:.2f} MB':^22} |")
-    print(f"| {'Parameters':<26} | {f'{cnn_params:,}':^22} | {f'{yolo_params:,}':^22} |")
-    print(f"| {'Avg Latency (ms/frame)':<26} | {f'{cnn_avg_ms:.2f} ms':^22} | {f'{yolo_avg_ms:.2f} ms':^22} |")
-    print(f"| {'P95 Latency (ms)':<26} | {f'{cnn_p95_ms:.2f} ms':^22} | {f'{yolo_p95_ms:.2f} ms':^22} |")
-    print(f"| {'Estimated FPS':<26} | {f'{cnn_fps:.1f} FPS':^22} | {f'{yolo_fps:.1f} FPS':^22} |")
-    print(f"| {'RAM RSS (MB)':<26} | {f'{ram_after_cnn:.1f} MB':^22} | {f'{ram_after_yolo:.1f} MB':^22} |")
-    print(f"| {'CPU Usage (%)':<26} | {f'{cnn_cpu_norm:.1f}%':^22} | {f'{yolo_cpu_norm:.1f}%':^22} |")
+    print(f"| {'Accuracy (Real Test)':<24} | {f'{cnn_acc}%':^22} | {y_acc_str:^22} |")
+    print(f"| {'Macro F1-Score':<24} | {f'{cnn_f1}':^22} | {y_f1_str:^22} |")
+    print(f"| {'Avg Latency (ms/frame)':<24} | {f'{cnn_avg_ms} ms':^22} | {y_lat_str:^22} |")
+    print(f"| {'Estimated FPS':<24} | {f'{cnn_fps} FPS':^22} | {y_fps_str:^22} |")
+    print(f"| {'RAM RSS (MB)':<24} | {f'{cnn_ram} MB':^22} | {y_ram_str:^22} |")
     print(line)
-    print(f"  [OK] Đã xuất JSON kết quả : {root_json}")
-    print(f"  [OK] Đã xuất Báo cáo MD   : {md_path}\n")
+    print(f"  [OK] Đã xuất JSON thật : {root_json}")
+    print(f"  [OK] Confusion Matrix  : {os.path.join(CHARTS_DIR, 'confusion_matrix_cnn.png')}\n")
+    return report_data
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Benchmark Custom CNN vs YOLOv11')
-    parser.add_argument('--frames', type=int, default=30, help='Số khung hình chạy đo kiểm (mặc định: 30)')
-    parser.add_argument('--images-dir', type=str, default=None, help='Thư mục chứa ảnh kiểm thử thật (tùy chọn)')
+    parser = argparse.ArgumentParser(description='Real Ground-Truth Benchmark: Custom CNN vs YOLOv11')
+    parser.add_argument('--test-dir', type=str, default=DEFAULT_TEST_DIR,
+                        help='Thư mục chứa 7 thư mục cảm xúc có nhãn thật (mặc định: test_dataset)')
     args = parser.parse_args()
-    run_benchmark(num_frames=args.frames, images_dir=args.images_dir)
+    run_benchmark(test_dir=args.test_dir)

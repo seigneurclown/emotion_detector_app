@@ -29,7 +29,7 @@
 
 ## Slide 5: Thiết Kế 2 Nhánh Mô Hình AI Tách Rời
 - **Nhánh 1 (2-Stage Pipeline — Custom CNN):** OpenCV Haar Cascade cắt vùng mặt ROI $\rightarrow$ Resize $48 \times 48$ Grayscale $\rightarrow$ 3 khối `Conv2D(32/64/128) + BatchNorm2D + ReLU + MaxPool2D` $\rightarrow$ `Dropout + Linear(4608 -> 256 -> 7)` (`fer2013_model.pth`, **4.87 MB**, **1.27M params**).
-- **Nhánh 2 (1-Stage End-to-End — YOLOv11):** Kiến trúc Anchor-Free với khối `C3k2` và cơ chế chú ý không gian `C2PSA` xử lý trực tiếp trên ảnh màu $640 \times 640$ (`yolo11_best.pt` / `yolo11n.pt`, **5.35 MB**, **2.62M params**).
+- **Nhánh 2 (YOLOv11n-Cls — AffectNet):** Kiến trúc tích hợp khối `C3k2` và cơ chế chú ý không gian `C2PSA` huấn luyện độc lập 25 epochs trên ảnh màu AffectNet $224 \times 224$ (`models/yolo11_best.pt`, **3.03 MB**, **1.53M params**).
 
 ## Slide 6: Triển Khai 3 Cấp Độ Trên Ứng Dụng Web
 - **Cấp độ 1 (Test Offline & Benchmark):** Đánh giá mô hình độc lập, đo Latency/FPS/RAM/CPU qua `benchmark_models.py`.
@@ -59,8 +59,8 @@
   3. Mở `History & Analytics` + `Mongo Express (:8081)` đối chứng dữ liệu thực.
 
 ## Slide 11: Kết Luận & Đánh Giá Ưu / Nhược Điểm
-- **Custom CNN (FER-2013):** Nhẹ, ít tốn RAM (**~388 MB**), ổn định cho phần cứng yếu và camera chính diện đủ sáng; hạn chế khi mặt nghiêng hoặc ngược sáng.
-- **YOLOv11 (AffectNet):** Độ chính xác và F1-Score cao hơn (**~74.2% / 0.73**), bền vững trong môi trường thực tế phức tạp; yêu cầu RAM cao hơn và phát huy tối đa khi có GPU.
+- **Custom CNN (FER-2013):** Nhẹ, ít tốn RAM (**395.7 MB**), tốc độ **58.9 FPS** (`16.97 ms`), đạt **40.71% Accuracy** khi kiểm thử chéo trên ảnh màu tự nhiên AffectNet.
+- **YOLOv11 (AffectNet — `yolo11_best.pt`):** Độ chính xác vượt trội **65.71% Accuracy / 0.6533 Macro F1** trên 140 ảnh Test đối chuẩn (**61.26%** trên toàn tập 475 ảnh Test), tốc độ **66.3 FPS** (`15.08 ms`), tiêu tốn RAM cao hơn (**516.9 MB**).
 
 ## Slide 12: Hướng Phát Triển & Lời Cảm Ơn
 - **Hướng phát triển:** Tăng tốc suy luận bằng ONNX Runtime / TensorRT; hỗ trợ WebRTC cho băng thông thấp; xuất báo cáo phiên ra PDF/Excel tự động.

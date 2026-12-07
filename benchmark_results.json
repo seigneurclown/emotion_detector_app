@@ -1,43 +1,260 @@
 {
-  "timestamp_utc": "2026-12-05T06:52:04.962356+00:00",
+  "timestamp_utc": "2026-12-07T14:49:46.857808+00:00",
+  "verified_real_evaluation": true,
   "environment": {
     "os": "Windows 11",
-    "processor": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD",
     "cpu_cores": 12,
     "device": "cpu",
-    "test_samples": 20,
-    "test_source": "Synthetic 640x480 RGB batch (20 frames)"
+    "test_dir": "test_dataset",
+    "test_samples": 140
   },
   "models": {
     "cnn": {
-      "name": "Haar Cascade + Custom CNN (FER-2013)",
-      "dataset": "FER-2013 (48x48 Grayscale)",
-      "weights_file": "fer2013_model.pth",
+      "ready": true,
+      "name": "Custom CNN (FER-2013)",
+      "weights_file": "models/fer2013_model.pth",
       "size_mb": 4.87,
       "parameters": 1274823,
-      "avg_latency_ms": 119.12,
-      "p95_latency_ms": 128.72,
-      "fps": 8.4,
-      "ram_rss_mb": 387.7,
-      "ram_delta_mb": 155.2,
-      "cpu_usage_pct": 68.8,
-      "accuracy_val": 66.8,
-      "f1_score": 0.65
+      "avg_latency_ms": 16.97,
+      "p95_latency_ms": 9.41,
+      "fps": 58.9,
+      "ram_rss_mb": 395.7,
+      "cpu_usage_pct": 100.0,
+      "accuracy_val": 40.71,
+      "f1_score": 0.3621,
+      "per_class": {
+        "Angry": {
+          "precision": 0.5714,
+          "recall": 0.4,
+          "f1": 0.4706,
+          "support": 20
+        },
+        "Disgust": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 20
+        },
+        "Fear": {
+          "precision": 0.375,
+          "recall": 0.15,
+          "f1": 0.2143,
+          "support": 20
+        },
+        "Happy": {
+          "precision": 0.6452,
+          "recall": 1.0,
+          "f1": 0.7843,
+          "support": 20
+        },
+        "Sad": {
+          "precision": 0.381,
+          "recall": 0.4,
+          "f1": 0.3902,
+          "support": 20
+        },
+        "Surprise": {
+          "precision": 0.5,
+          "recall": 0.25,
+          "f1": 0.3333,
+          "support": 20
+        },
+        "Neutral": {
+          "precision": 0.2321,
+          "recall": 0.65,
+          "f1": 0.3421,
+          "support": 20
+        }
+      },
+      "confusion_matrix": [
+        [
+          8,
+          0,
+          0,
+          0,
+          7,
+          1,
+          4
+        ],
+        [
+          2,
+          0,
+          0,
+          6,
+          1,
+          0,
+          11
+        ],
+        [
+          1,
+          0,
+          3,
+          1,
+          3,
+          4,
+          8
+        ],
+        [
+          0,
+          0,
+          0,
+          20,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          8,
+          0,
+          12
+        ],
+        [
+          1,
+          0,
+          2,
+          4,
+          0,
+          5,
+          8
+        ],
+        [
+          2,
+          0,
+          3,
+          0,
+          2,
+          0,
+          13
+        ]
+      ]
     },
     "yolo11": {
-      "name": "YOLOv11 (AffectNet / Ultralytics)",
-      "dataset": "AffectNet (640x640 RGB)",
-      "weights_file": "yolo11n.pt",
-      "size_mb": 5.35,
-      "parameters": 2624080,
-      "avg_latency_ms": 110.86,
-      "p95_latency_ms": 223.72,
-      "fps": 9.0,
-      "ram_rss_mb": 556.5,
-      "ram_delta_mb": 160.7,
-      "cpu_usage_pct": 47.3,
-      "accuracy_val": 74.2,
-      "f1_score": 0.73
+      "ready": true,
+      "name": "YOLOv11-classify (AffectNet)",
+      "weights_file": "models/yolo11_best.pt",
+      "task": "classify",
+      "size_mb": 3.06,
+      "parameters": 1540071,
+      "avg_latency_ms": 15.08,
+      "p95_latency_ms": 23.96,
+      "fps": 66.3,
+      "ram_rss_mb": 516.9,
+      "cpu_usage_pct": 65.0,
+      "accuracy_val": 65.71,
+      "f1_score": 0.6533,
+      "per_class": {
+        "Angry": {
+          "precision": 0.7857,
+          "recall": 0.55,
+          "f1": 0.6471,
+          "support": 20
+        },
+        "Disgust": {
+          "precision": 0.4103,
+          "recall": 0.8,
+          "f1": 0.5424,
+          "support": 20
+        },
+        "Fear": {
+          "precision": 0.7143,
+          "recall": 0.5,
+          "f1": 0.5882,
+          "support": 20
+        },
+        "Happy": {
+          "precision": 0.8636,
+          "recall": 0.95,
+          "f1": 0.9048,
+          "support": 20
+        },
+        "Sad": {
+          "precision": 0.5,
+          "recall": 0.3,
+          "f1": 0.375,
+          "support": 20
+        },
+        "Surprise": {
+          "precision": 0.6316,
+          "recall": 0.6,
+          "f1": 0.6154,
+          "support": 20
+        },
+        "Neutral": {
+          "precision": 0.9,
+          "recall": 0.9,
+          "f1": 0.9,
+          "support": 20
+        }
+      },
+      "confusion_matrix": [
+        [
+          11,
+          7,
+          1,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          16,
+          0,
+          1,
+          0,
+          2,
+          0
+        ],
+        [
+          0,
+          3,
+          10,
+          0,
+          4,
+          3,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          19,
+          0,
+          0,
+          1
+        ],
+        [
+          2,
+          10,
+          1,
+          0,
+          6,
+          1,
+          0
+        ],
+        [
+          0,
+          3,
+          2,
+          0,
+          2,
+          12,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          18
+        ]
+      ]
     }
   }
 }

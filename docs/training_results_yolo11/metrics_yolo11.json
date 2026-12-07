@@ -1,0 +1,8 @@
+{
+  "dataset_source": "affectnet_yolo.zip (Nhóm 10)",
+  "model": "YOLOv11n-cls (AffectNet)",
+  "test_samples": 475,
+  "accuracy_pct": 61.26,
+  "f1_macro": 0.6078,
+  "classification_report": "              precision    recall  f1-score   support\n\n       Angry     0.5472    0.4833    0.5133        60\n     Disgust     0.5461    0.6696    0.6016       115\n        Fear     0.5957    0.4667    0.5234        60\n       Happy     0.9167    0.9167    0.9167        60\n         Sad     0.3922    0.3333    0.3604        60\n    Surprise     0.5000    0.4833    0.4915        60\n     Neutral     0.8154    0.8833    0.8480        60\n\n    accuracy                         0.6126       475\n   macro avg     0.6162    0.6052    0.6078       475\nweighted avg     0.6081    0.6126    0.6071       475\n"
+}

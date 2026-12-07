@@ -66,8 +66,14 @@ out/
 *.bin
 *.joblib
 
-# [LƯU Ý]: Bỏ comment dòng bên dưới nếu muốn theo dõi file model demo fer2013_model.pth (kích thước ~5MB)
+# [LƯU Ý]: Theo dõi 2 file trọng số cảm xúc thật (~3-5MB) để demo trực tiếp
 !fer2013_model.pth
+!models/fer2013_model.pth
+!models/yolo11_best.pt
+
+# Thư mục tạm khi chạy huấn luyện Notebook cục bộ
+notebooks/yolo_affectnet_work/
+yolo_affectnet_work/
 
 # Tập dữ liệu thô & file huấn luyện (FER-2013)
 *.csv
@@ -115,6 +121,7 @@ prisma/dev.db
 # 6. Cấu hình Editor & File rác Hệ điều hành
 # ------------------------------------------------------------------------------
 # IDE / Editor (VS Code, JetBrains)
+.agent/
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json

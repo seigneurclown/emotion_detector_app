@@ -329,6 +329,9 @@ def generate_plan_docx():
 
 def generate_final_report_docx(bench_data, chart_path):
     """Tạo file Word Báo cáo Cuối kỳ hoàn chỉnh (5 chương + bảng số liệu + biểu đồ PNG)."""
+    cnn = bench_data['models']['cnn']
+    yolo = bench_data['models']['yolo11']
+    env = bench_data.get('environment', {})
     doc = Document()
     apply_base_font(doc, 'Times New Roman', 12)
 
@@ -390,8 +393,8 @@ def generate_final_report_docx(bench_data, chart_path):
 
     # Chương 2
     add_heading_styled("CHƯƠNG 2: CHUẨN HÓA DỮ LIỆU & KIẾN TRÚC 2 MÔ HÌNH AI")
-    add_bullet("Nhánh 1 — Custom CNN (FER-2013): Dữ liệu ~35.887 ảnh xám 48x48 pixel, chuẩn hóa Tensor [-1, 1], huấn luyện bằng CrossEntropyLoss & Adam tạo trọng số models/fer2013_model.pth (4.87 MB, 1.274.823 tham số). Khi triển khai kết hợp Haar Cascade để cắt vùng mặt ROI.")
-    add_bullet("Nhánh 2 — YOLOv11 (AffectNet): Chuẩn hóa tập ảnh màu RGB 640x640 theo cấu hình models/affectnet_emotion.yaml (7 lớp cảm xúc), ứng dụng kiến trúc One-Stage Anchor-Free tích hợp khối C3k2 và chú ý không gian C2PSA (5.35 MB, 2.624.080 tham số).")
+    add_bullet("Nhánh 1 — Custom CNN (FER-2013): Dữ liệu ~35.887 ảnh xám 48x48 pixel, chuẩn hóa Tensor [-1, 1], huấn luyện bằng CrossEntropyLoss & Adam tạo trọng số models/fer2013_model.pth (4.87 MB, 1.274.823 tham số). Khi triển khai kết hợp bộ phát hiện mặt tối ưu tốc độ detect_faces_fast để cắt vùng mặt ROI.")
+    add_bullet(f"Nhánh 2 — YOLOv11-Cls (AffectNet): Huấn luyện độc lập 25 epochs (AdamW, imgsz=224) trên tập ảnh màu AffectNet 7 lớp cảm xúc tạo trọng số thật models/yolo11_best.pt ({yolo['size_mb']} MB, {yolo['parameters']:,} tham số), tích hợp khối C3k2 và chú ý không gian C2PSA.")
 
     # Chương 3
     add_heading_styled("CHƯƠNG 3: KIẾN TRÚC HỆ THỐNG FULL-STACK WEB & CƠ SỞ DỮ LIỆU")
@@ -434,8 +437,8 @@ def generate_final_report_docx(bench_data, chart_path):
         ("Tốc độ xử lý ước tính (FPS)", f"{cnn['fps']} FPS", f"{yolo['fps']} FPS"),
         ("Mức tiêu thụ RAM (Process RSS)", f"{cnn['ram_rss_mb']} MB", f"{yolo['ram_rss_mb']} MB"),
         ("CPU sử dụng trung bình (%)", f"{cnn['cpu_usage_pct']}%", f"{yolo['cpu_usage_pct']}%"),
-        ("Độ chính xác tập kiểm thử (Accuracy)", f"~{cnn['accuracy_val']}%", f"~{yolo['accuracy_val']}%"),
-        ("F1-Score (Macro Avg)", f"{cnn['f1_score']}", f"{yolo['f1_score']}"),
+        ("Độ chính xác tập Test thật (Accuracy)", f"{cnn['accuracy_val']}%", f"{yolo['accuracy_val']}%"),
+        ("Macro F1-Score (Tập Test thật)", f"{cnn['f1_score']}", f"{yolo['f1_score']}"),
     ]
     for idx, rvals in enumerate(b_rows):
         row = tbl.add_row()
@@ -459,9 +462,23 @@ def generate_final_report_docx(bench_data, chart_path):
         p_img.add_run().add_picture(chart_path, width=Inches(6.2))
         p_cap = doc.add_paragraph()
         p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        rc = p_cap.add_run("Hình 4.1: Biểu đồ đối chuẩn Accuracy/F1, Độ trễ suy luận và mức tiêu thụ RAM giữa Custom CNN và YOLOv11.")
+        rc = p_cap.add_run("Hình 4.1: Biểu đồ đối chuẩn Accuracy/F1, Độ trễ suy luận và mức tiêu thụ RAM đo thực tế trên 140 ảnh Test chưa huấn luyện.")
         rc.italic = True
         rc.font.size = Pt(10)
+
+    cm_cnn = os.path.join(CHARTS_DIR, 'confusion_matrix_cnn.png')
+    cm_yolo = os.path.join(CHARTS_DIR, 'confusion_matrix_yolo11.png')
+    if os.path.exists(cm_cnn) and os.path.exists(cm_yolo):
+        p_cm = doc.add_paragraph()
+        p_cm.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_cm.add_run().add_picture(cm_cnn, width=Inches(3.0))
+        p_cm.add_run("  ")
+        p_cm.add_run().add_picture(cm_yolo, width=Inches(3.0))
+        p_cm_cap = doc.add_paragraph()
+        p_cm_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        rc2 = p_cm_cap.add_run("Hình 4.2: Ma trận nhầm lẫn (Confusion Matrix) đo thực tế của Custom CNN (trái) và YOLOv11 (phải) trên tập Test.")
+        rc2.italic = True
+        rc2.font.size = Pt(10)
 
     doc.add_paragraph(
         "Kết quả kiểm thử chức năng và ngoại lệ (chi tiết tại TEST_CASES.md): Toàn bộ 19/19 Test Cases "
@@ -471,8 +488,8 @@ def generate_final_report_docx(bench_data, chart_path):
 
     # Chương 5
     add_heading_styled("CHƯƠNG 5: KẾT LUẬN & HƯỚNG PHÁT TRIỂN")
-    add_bullet("Custom CNN (FER-2013): Gọn nhẹ, tiêu thụ ít RAM (~388 MB), độ trễ ổn định trong điều kiện khuôn mặt chính diện đủ sáng; nhược điểm là phụ thuộc Haar Cascade và ảnh xám 48x48 nên kém nhạy khi mặt nghiêng hoặc ngược sáng.")
-    add_bullet("YOLOv11 (AffectNet): Độ chính xác và F1-Score cao hơn (~74.2% / 0.73), giữ nguyên thông tin màu RGB 640x640, bền vững với nhiều góc mặt và bối cảnh phức tạp; nhược điểm là tiêu tốn RAM hơn trên CPU và phát huy tối đa sức mạnh khi có GPU.")
+    add_bullet(f"Custom CNN (FER-2013): Tiêu thụ ít RAM ({cnn['ram_rss_mb']} MB), tốc độ suy luận nhanh ({cnn['avg_latency_ms']} ms/frame ~ {cnn['fps']} FPS), phù hợp môi trường hạn chế phần cứng và ảnh chính diện; tuy nhiên khi kiểm thử chéo trên ảnh màu thực tế AffectNet thì Accuracy chỉ đạt {cnn['accuracy_val']}% (F1: {cnn['f1_score']}) do mất thông tin màu và nén về 48x48.")
+    add_bullet(f"YOLOv11 (AffectNet - models/yolo11_best.pt): Đạt độ chính xác vượt trội {yolo['accuracy_val']}% (Macro F1: {yolo['f1_score']}) trên cùng tập Test 140 ảnh (và 61.26% trên toàn tập Test 475 ảnh AffectNet), tốc độ suy luận rất cao ({yolo['avg_latency_ms']} ms/frame ~ {yolo['fps']} FPS), dung lượng trọng số chỉ {yolo['size_mb']} MB; mức tiêu thụ RAM cao hơn ({yolo['ram_rss_mb']} MB).")
     add_bullet("Hướng phát triển: Tối ưu suy luận bằng ONNX Runtime/TensorRT, mở rộng hỗ trợ luồng WebRTC và bổ sung xuất báo cáo phân tích phiên trực tiếp ra file Excel/PDF.")
 
     report_out = os.path.join(DOCS_DIR, 'Bao_Cao_Do_An_Nhom10.docx')

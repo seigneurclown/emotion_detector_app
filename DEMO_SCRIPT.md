@@ -78,13 +78,14 @@
 ## PHẦN C: BẢNG TỔNG HỢP ƯU / NHƯỢC ĐIỂM — CUSTOM CNN (FER-2013) vs YOLOv11 (AFFECTNET)
 *(Dùng trực tiếp cho Chương Kết luận của Báo cáo cuối kỳ & Slide thuyết trình)*
 
-| Tiêu chí so sánh | Custom CNN (FER-2013) | YOLOv11 (AffectNet) |
+| Tiêu chí so sánh | Custom CNN (FER-2013) | YOLOv11-Cls (AffectNet) |
 | :--- | :--- | :--- |
-| **Kiến trúc xử lý** | **2-Stage Pipeline:** Haar Cascade (tìm mặt) $\rightarrow$ Custom CNN 3 khối `Conv2D + BatchNorm + MaxPool` (phân loại). | **1-Stage End-to-End Anchor-Free:** Backbone `C3k2` + Spatial Attention `C2PSA` phát hiện và phân loại trực tiếp trong 1 lượt quét. |
-| **Đầu vào & Dataset** | Ảnh xám Grayscale $48 \times 48$ px (~35,887 ảnh FER-2013). | Ảnh màu RGB $640 \times 640$ px (AffectNet — dữ liệu tự nhiên *in-the-wild* đa dạng góc nhìn). |
-| **Kích thước & Tham số** | Rất nhẹ: **4.87 MB** (**1.27 triệu** tham số), tiêu tốn ít RAM (~388 MB RSS). | Gọn nhẹ: **5.35 MB** (**2.62 triệu** tham số), tiêu tốn RAM cao hơn (~556 MB RSS). |
-| **Ưu điểm nổi bật** | • Kiến trúc tường minh, dễ triển khai trên máy chủ chỉ có CPU.<br>• Tiêu thụ RAM thấp, độ ổn định độ trễ (P95) tốt trên khuôn mặt chính diện đủ sáng.<br>• Phù hợp hệ thống giới hạn tài nguyên phần cứng. | • **Độ chính xác & F1-Score cao hơn** (~74.2% vs ~66.8%), đặc biệt cải thiện các lớp khó (*Fear*, *Disgust*).<br>• **Bền vững (Robust)** với góc mặt nghiêng (>30°), ánh sáng yếu hoặc che khuất nhẹ.<br>• Tận dụng thông tin màu sắc RGB & phát hiện đa đối tượng tốt. |
-| **Nhược điểm / Hạn chế** | • Phụ thuộc vào Haar Cascade nên dễ mất dấu khuôn mặt khi quay nghiêng hoặc ngược sáng.<br>• Nén ảnh về $48 \times 48$ xám gây mất nhiều chi tiết vi mô trên khuôn mặt. | • Đòi hỏi tài nguyên tính toán & RAM cao hơn trên CPU (P95 latency cao hơn).<br>• Cần GPU (CUDA) để khai thác tối đa tốc độ $>30$ FPS ở độ phân giải cao. |
+| **Kiến trúc xử lý** | **2-Stage Pipeline:** Fast Face Detector $\rightarrow$ Custom CNN 3 khối `Conv2D + BatchNorm + MaxPool` (`models/fer2013_model.pth`). | **YOLOv11n-Cls (`models/yolo11_best.pt`):** Backbone `C3k2` + Spatial Attention `C2PSA` huấn luyện độc lập 25 epochs trên AffectNet RGB. |
+| **Đầu vào & Dataset** | Ảnh xám Grayscale $48 \times 48$ px (~35,887 ảnh FER-2013). | Ảnh màu RGB $224 \times 224$ px (AffectNet — 2.800 train / 474 val / 475 test). |
+| **Kích thước & Tham số** | **4.87 MB** (**1.27 triệu** tham số), tiêu tốn ít RAM (**395.7 MB** RSS). | Cực gọn nhẹ: **3.03 MB** (**1.53 triệu** tham số fused), tiêu tốn RAM **516.9 MB** RSS. |
+| **Số liệu đo thực tế (140 ảnh Test thật)** | • Accuracy: **40.71%** \| Macro F1: **0.3621**<br>• Tốc độ CPU: **16.97 ms/frame (58.9 FPS)** | • Accuracy: **65.71%** \| Macro F1: **0.6533** *(61.26% trên toàn bộ 475 ảnh Test)*<br>• Tốc độ CPU: **15.08 ms/frame (66.3 FPS)** |
+| **Ưu điểm nổi bật** | • Kiến trúc tường minh, tiết kiệm RAM nhất (~396 MB).<br>• Nhận diện tốt trên khuôn mặt chính diện đủ sáng. | • **Độ chính xác cao hơn +25.0%** khi kiểm thử thực tế trên ảnh màu tự nhiên.<br>• Tận dụng thông tin màu RGB & khối chú ý không gian `C2PSA`, đạt F1 rất cao ở lớp *Happy* (`0.9167`) và *Neutral* (`0.8480`). |
+| **Nhược điểm / Hạn chế** | • Mất mát chi tiết và màu sắc khi nén về $48 \times 48$ ảnh xám nên giảm độ chính xác khi kiểm thử chéo trên ảnh tự nhiên AffectNet. | • Mức tiêu thụ RAM trên CPU cao hơn Custom CNN khoảng ~121 MB. |
 | **Khuyến nghị ứng dụng** | Chọn **Custom CNN** cho các thiết bị cấu hình thấp, camera cố định chính diện (điểm danh, phỏng vấn trực tuyến đủ sáng). | Chọn **YOLOv11** cho môi trường thực tế phức tạp, nhiều góc quay, nhiều người (giám sát lớp học, đánh giá trải nghiệm khách hàng tại quầy). |
 
 > **Kết luận chung của Nhóm 10:** Việc thiết kế kiến trúc tách rời và tích hợp song song cả **Custom CNN** và **YOLOv11** trên cùng một nền tảng Web cho phép người dùng đánh giá trực quan sự đánh đổi (trade-off) giữa **tốc độ/tài nguyên** và **độ chính xác/độ bền vững**, đồng thời lựa chọn mô hình tối ưu nhất cho từng bối cảnh triển khai thực tế.
